@@ -10,6 +10,7 @@
   - System Architecture & DB Schema: @docs/ARCHITECTURE.md
 - **Claude Code Extensibility Index:**
   - Skills: `.claude/skills/` (`/clear-review`, `/pr-description`)
+    - `/clear-review <pr-number>`: Read-only C.L.E.A.R. review of a PR. It builds a requirement checklist from the linked Issue and `docs/user_stories.md` ACs, audits the diff, checks TDD commit order, and runs typecheck/lint/coverage. It never posts to GitHub unless you explicitly ask.
     - `/pr-description`: Drafts a PR title and body for the current branch from its linked Issue ACs, `docs/SPRINTS.md` file boundaries, commit history, and quality-gate results, ending with the exact C.L.E.A.R. and AI Disclosure template from `docs/SPRINTS.md`. It only runs `gh pr create` after you confirm.
   - Sub-Agents: `.claude/agents/` (`security-reviewer`, `test-writer`)
   - Hooks & Permissions: `.claude/settings.json` (`PreToolUse`, `PostToolUse`, `Stop`)

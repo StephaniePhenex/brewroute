@@ -11,9 +11,8 @@ vi.mock("@supabase/supabase-js", () => ({ createClient }));
 const useSession = vi.fn();
 vi.mock("@clerk/nextjs", () => ({ useSession }));
 
-const { createBrowserSupabaseClient, useSupabaseClient } = await import(
-  "./client"
-);
+const { createBrowserSupabaseClient, useSupabaseClient } =
+  await import("./client");
 
 type AccessTokenOptions = { accessToken: () => Promise<string | null> };
 

@@ -13,9 +13,8 @@ const getToken = vi.fn<() => Promise<string | null>>();
 const auth = vi.fn(async () => ({ getToken }));
 vi.mock("@clerk/nextjs/server", () => ({ auth }));
 
-const { createServerSupabaseClient, createAdminSupabaseClient } = await import(
-  "./server"
-);
+const { createServerSupabaseClient, createAdminSupabaseClient } =
+  await import("./server");
 
 type ClientOptions = {
   accessToken?: () => Promise<string | null>;

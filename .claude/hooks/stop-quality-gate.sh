@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stop: run the Vitest suite before Claude finishes a turn.
+# Stop: run ESLint and the Vitest suite before Claude finishes a turn.
 # Exit 2 blocks the stop and feeds the failure back to Claude. When
 # stop_hook_active is true Claude is already continuing because of this
 # hook, so we let it stop to avoid an infinite loop.
@@ -21,9 +21,11 @@ process.stdin.on("end", () => {
 
 cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
 
-if ! output=$(npm test --silent 2>&1); then
-  echo "Stop hook: npm test failed. Fix the failing tests before finishing." >&2
-  echo "$output" | tail -n 40 >&2
-  exit 2
-fi
+for script in lint test; do
+  if ! output=$(npm run "$script" --silent 2>&1); then
+    echo "Stop hook: npm run $script failed. Fix it before finishing." >&2
+    echo "$output" | tail -n 40 >&2
+    exit 2
+  fi
+done
 exit 0

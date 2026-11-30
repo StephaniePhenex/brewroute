@@ -14,7 +14,7 @@
   - Skills: `.claude/skills/` (`/clear-review`, `/pr-description`)
     - `/pr-description`: Drafts a PR title and body for the current branch from its linked Issue ACs, `docs/SPRINTS.md` file boundaries, commit history, and quality-gate results, ending with the exact C.L.E.A.R. and AI Disclosure template from `docs/SPRINTS.md`. It only runs `gh pr create` after you confirm.
   - Sub-Agents: `.claude/agents/` (`security-reviewer`, `test-writer`)
-  - Hooks & Permissions: `.claude/settings.json` — `PostToolUse` (`Edit|Write`) runs Prettier on edited `.ts`/`.tsx`/`.md`; `Stop` runs `npm test` (skipped when `stop_hook_active`). Scripts live in `.claude/hooks/`.
+  - Hooks & Permissions: `.claude/settings.json` — `PostToolUse` (`Edit|Write`) runs Prettier on edited `.ts`/`.tsx`/`.md` and `tsc --noEmit` on `.ts`/`.tsx`; `Stop` runs `npm run lint` and `npm test` (skipped when `stop_hook_active`). Scripts live in `.claude/hooks/`.
   - MCP Servers: `.mcp.json` (Playwright via `npx -y @playwright/mcp@latest`; artifacts in git-ignored `.playwright-mcp/`)
 
 ## 2. Architecture Decisions (ADRs)

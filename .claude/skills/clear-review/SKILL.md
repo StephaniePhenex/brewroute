@@ -2,7 +2,7 @@
 name: clear-review
 description: "Review a GitHub Pull Request against its linked Issue acceptance criteria, BrewRoute security/architecture guardrails, and TDD commit history using the C.L.E.A.R. framework. Usage: /clear-review <pr-number>"
 argument-hint: "<pr-number>"
-allowed-tools: Bash(gh pr view *), Bash(gh pr diff *), Bash(gh pr checks *), Bash(gh issue view *), Bash(gh api graphql *), Bash(git log *), Bash(git diff *), Bash(git show *), Bash(git status), Bash(npm run typecheck), Bash(npm run lint), Bash(npx prettier --check *), Bash(npm run test:coverage), Read, Grep, Glob
+allowed-tools: Bash(gh pr view *), Bash(gh pr diff *), Bash(gh pr checks *), Bash(gh issue view *), Bash(git status), Bash(git rev-parse *), Read, Grep, Glob
 ---
 
 # /clear-review — C.L.E.A.R. Pull Request Review
@@ -97,10 +97,10 @@ Then audit each C.L.E.A.R. dimension:
   ```bash
   npm run typecheck
   npm run lint
-  npx prettier --check <changed files>
+  npx prettier --check --end-of-line auto <changed files>
   npm run test:coverage
   ```
-  Scope Prettier to the PR's changed files so pre-existing or untracked files elsewhere don't fail the review. Coverage targets: pure `lib/` logic ≥ 90%, repo-wide ≥ 70%. Run `git status` first; if the PR branch is not the current checkout (or the tree is dirty), say so and state which tree the checks ran against.
+  Run these in a clean temporary worktree of the PR head (`git fetch origin pull/$ARGUMENTS/head` then `git worktree add --detach <tmp-dir> FETCH_HEAD`, followed by `npm ci`) so the checks always test the PR's code, never your current checkout or a dirty tree. Remove the worktree afterwards (`git worktree remove <tmp-dir>`) and state the commit SHA the checks ran against. Scope Prettier to the PR's changed files so pre-existing or untracked files elsewhere don't fail the review; `--end-of-line auto` keeps Windows CRLF checkouts (`core.autocrlf`) from reporting false failures. Coverage targets: pure `lib/` logic ≥ 90%, repo-wide ≥ 70%.
 - **Missing scripts:** before running a script, check that it exists on the base branch (`git show <baseRefName>:package.json`). If `typecheck` or `test:coverage` is absent there, report it as `N/A (script not on base)` and do not count it as a failing check. If the PR itself adds runtime code but no matching script, that is still blocking.
 - Report CI status for the PR head (failing required checks are blocking):
   ```bash

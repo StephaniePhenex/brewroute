@@ -49,3 +49,9 @@ next-env.d.ts
 # e2e artifacts
 playwright-report/
 test-results/
+
+# playwright mcp artifacts
+.playwright-mcp/
+
+# Strict TDD RED-phase opt-out for the Stop hook
+/.claude/.red-phase

@@ -1,3 +1,4 @@
+import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata } from "next";
 import {
   Cormorant_Garamond,
@@ -6,6 +7,7 @@ import {
   Plus_Jakarta_Sans,
   Space_Mono,
 } from "next/font/google";
+import { SIGN_IN_PATH } from "@/lib/auth/rbac";
 import "./globals.css";
 
 // Wordmark: BREWROUTE
@@ -60,12 +62,17 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // ClerkProvider wraps the whole app so client components (sign-in, user
+  // button, stamp counter) can read the session. Middleware and server
+  // `auth()` still enforce access; the provider is not the authority.
   return (
-    <html
-      lang="en"
-      className={`${fredoka.variable} ${jost.variable} ${cormorant.variable} ${spaceMono.variable} ${jakarta.variable}`}
-    >
-      <body className="antialiased">{children}</body>
-    </html>
+    <ClerkProvider signInUrl={SIGN_IN_PATH} signInFallbackRedirectUrl="/">
+      <html
+        lang="en"
+        className={`${fredoka.variable} ${jost.variable} ${cormorant.variable} ${spaceMono.variable} ${jakarta.variable}`}
+      >
+        <body className="antialiased">{children}</body>
+      </html>
+    </ClerkProvider>
   );
 }

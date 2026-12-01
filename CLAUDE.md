@@ -9,13 +9,16 @@
   - User Stories & API Contracts: @docs/user_stories.md
   - Visual Design Tokens & Motion Rules: @docs/Design.md
   - System Architecture & DB Schema: @docs/ARCHITECTURE.md
+  - Sprint Plan, File Ownership & PR Template: @docs/SPRINTS.md
 - **Claude Code Extensibility Index:**
   - Skills: `.claude/skills/` (`/clear-review`, `/pr-description`)
     - `/clear-review <pr-number>`: Read-only C.L.E.A.R. review of a PR. It builds a requirement checklist from the linked Issue and `docs/user_stories.md` ACs, audits the diff against the `docs/SPRINTS.md` C.L.E.A.R. gates, checks TDD commit order, and runs typecheck/lint/Prettier/coverage. It never posts to GitHub unless you explicitly ask.
     - `/pr-description`: Drafts a PR title and body for the current branch from its linked Issue ACs, `docs/SPRINTS.md` file boundaries, commit history, and quality-gate results, ending with the exact C.L.E.A.R. and AI Disclosure template from `docs/SPRINTS.md`. It only runs `gh pr create` after you confirm.
   - Sub-Agents: `.claude/agents/` (`security-reviewer`, `test-writer`)
-  - Hooks & Permissions: `.claude/settings.json` (`PreToolUse`, `PostToolUse`, `Stop`)
-  - MCP Servers: `.mcp.json` (Supabase / Playwright / GitHub)
+  - Hooks & Permissions: `.claude/settings.json` — `PostToolUse` (`Edit|Write`) runs Prettier on edited `.ts`/`.tsx`/`.md` and `tsc --noEmit` on `.ts`/`.tsx`; `Stop` runs `npm run lint` and `npm test` (skipped when `stop_hook_active` or when `.claude/.red-phase` exists). Scripts live in `.claude/hooks/`.
+    - The `.sh` hooks need Bash (Git Bash on Windows); they won't run on PowerShell-only machines.
+    - If `.next/` holds stale build types from before `app/sign-in/layout.tsx` was deleted, `tsc --noEmit` fails on `.next/types/validator.ts`. Delete `.next` or rebuild.
+  - MCP Servers: `.mcp.json` (Playwright via `npx -y @playwright/mcp@0.0.85`, pinned per A06; artifacts in git-ignored `.playwright-mcp/`)
 
 ## 2. Architecture Decisions (ADRs)
 
@@ -35,7 +38,7 @@
 
 - **4-Phase Workflow (`Explore → Plan → Implement → Commit`):** Always explore existing files with `Glob`/`Grep`/`Read` and enter **Plan Mode** (`Shift+Tab`) before editing code.
 - **Strict TDD (`Red → Green → Refactor`):**
-  1. **RED (`test:`):** Commit failing Vitest unit/integration tests mapped to `AC X.Y` in `@docs/user_stories.md` BEFORE writing implementation code (pure `lib/` logic ≥ 90% coverage; repo-wide ≥ 70%).
+  1. **RED (`test:`):** Commit failing Vitest unit/integration tests mapped to `AC X.Y` in `@docs/user_stories.md` BEFORE writing implementation code (pure `lib/` logic ≥ 90% coverage; repo-wide ≥ 70%). The `Stop` hook fails on red tests, so either `touch .claude/.red-phase` (git-ignored; delete it before GREEN) or let the second stop pass via `stop_hook_active` after the `test:` commit.
   2. **GREEN (`feat:` / `fix:`):** Implement minimal code to pass tests.
   3. **REFACTOR (`refactor:`):** Clean up while keeping tests green.
   4. **E2E (`test:e2e`):** Verify critical journeys (OAuth redirect, stamp unlock, archive filter, admin `403`, raffle `409`) via Playwright.
@@ -58,3 +61,18 @@
 - **No Destructive Data Ops:** Never hard-delete `cafes` rows and never allow raffle re-draws once `raffle_drawn_at` is set (`409 Conflict`).
 - **No Prototype Copy-Paste:** Never paste single-file Claude Artifact code into production components or use runtime `@import` fonts.
 - **No Unverified Code:** Never push directly to `main`, never commit `.env*` secrets, never use TypeScript `any`, and never use blurred drop shadows (`shadow-sm/md/lg`) or sharp `90deg` corners.
+
+## 6. OWASP Top 10 Security Checklist
+
+Run through this list (or delegate to the `security-reviewer` sub-agent) before opening any PR that touches auth, actions, routes, migrations, or user input.
+
+- [ ] **A01 Broken Access Control:** Middleware gates `/stamp`, `/concierge`, `/admin/*` (`302` / `403`). Every Server Action and Route Handler re-checks the Clerk session and role. Review deletes check ownership. Supabase RLS is enabled on every table.
+- [ ] **A02 Cryptographic Failures:** No secrets in code or client bundles. Only non-secret `NEXT_PUBLIC_*` vars reach the browser. Service-role keys stay server-only.
+- [ ] **A03 Injection:** Zod validates every input before any query. Queries are parameterized (Supabase client / RPC). Text strips `<` and `>`. No `dangerouslySetInnerHTML` with user content.
+- [ ] **A04 Insecure Design:** Single-`ACTIVE`-season, soft-delete, and raffle-lock (`409`) invariants are enforced in the database and in the action, not only in UI.
+- [ ] **A05 Security Misconfiguration:** `.env*` is git-ignored (except `.env.example` with names only). Clerk allows Google OAuth only. No debug endpoints or verbose errors in production.
+- [ ] **A06 Vulnerable Components:** `npm audit` is clean of high/critical issues. New dependencies are justified in the PR.
+- [ ] **A07 Identification & Authentication Failures:** Identity and role come from Clerk server claims (`auth()`), never from client state, cookies, query params, or request bodies. `redirect_url` is same-origin only.
+- [ ] **A08 Software & Data Integrity Failures:** Raffle results come from the deterministic `mulberry32` + Fisher–Yates engine and can be re-verified from `pool_snapshot`. CI runs typecheck, lint, and tests on every PR (Issue #10).
+- [ ] **A09 Logging & Monitoring Failures:** Auth denials (`403`) and raffle runs are logged server-side without secrets or PII.
+- [ ] **A10 Server-Side Request Forgery:** Concierge tools are read-only internal DB queries. The server never fetches user-supplied URLs. External Maps links use `rel="noopener noreferrer"`.

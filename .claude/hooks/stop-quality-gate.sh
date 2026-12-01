@@ -2,8 +2,12 @@
 # Stop: run ESLint and the Vitest suite before Claude finishes a turn.
 # Exit 2 blocks the stop and feeds the failure back to Claude. When
 # stop_hook_active is true Claude is already continuing because of this
-# hook, so we let it stop to avoid an infinite loop.
+# hook, so we let it stop to avoid an infinite loop. During a Strict TDD
+# RED phase, create .claude/.red-phase to skip the gate.
 set -u
+
+cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
+[ -f .claude/.red-phase ] && exit 0
 
 active=$(node -e '
 let raw = "";
@@ -18,8 +22,6 @@ process.stdin.on("end", () => {
 ')
 
 [ "$active" = "true" ] && exit 0
-
-cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
 
 for script in lint test; do
   if ! output=$(npm run "$script" --silent 2>&1); then

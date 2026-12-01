@@ -65,7 +65,7 @@ RLS never reads `app_role`; it reads `users.role` from the database. If the two 
 
 Keys are `uuid`. Timestamps are `timestamptz`. Stored text has `<` and `>` stripped by Zod, and `CHECK`s reject any that slip through. Source of truth: `supabase/migrations/`.
 
-`users`: `id` internal `uuid` PK (target of every FK), `auth_subject` unique `text` (the Clerk user id from the token `sub`, `user_…`; it is not a uuid, so `auth.uid()` is never used), `role` (`USER` or `ADMIN`, default `USER`), `display_name` (the `"(you)"` label is rendered, not stored). Rows are upserted server-side with the secret key at sign-in; clients never write `users`.
+`users`: `id` internal `uuid` PK (target of every FK), `auth_subject` unique `text` (the Clerk user id from the token `sub`, `user_…`; it is not a uuid, so `auth.uid()` is never used), `role` (`USER` or `ADMIN`, default `USER`), `display_name` (the `"(you)"` label is rendered, not stored). Rows are created on first use by `public.ensure_current_user(p_display_name)` (Issue #7), called with the user's own Clerk token, so no secret key is needed. It is `security definer` with an empty `search_path`, `EXECUTE` for `authenticated` only, and takes identity only from the token `sub`. It returns an existing row unchanged, creates nothing when the row is missing and the name is null, never sets `role` (the default `USER` applies), and cleans the name like `users_display_name_check`. `lib/auth/session.ts` calls it with a null name first and fetches the Clerk name only when the row is missing. Clients never write `users` directly.
 
 ### `seasons`
 
@@ -172,7 +172,7 @@ RLS is on for all four tables. Supabase's default table grants are revoked; only
 | `runRaffle` | ADMIN | `200` writes `winners`, `pool_snapshot`, `raffle_drawn_at` | `409` if already drawn; `403` |
 | `verifyRaffle` | ADMIN | `200` replay snapshot; `✓` or `✗` | `403` |
 | `updateRaffleConfig` | ADMIN | `200` while undrawn | `409` on `min_checkins`, `winner_count`, `public_seed` after draw; `403` |
-| `createReview` | USER | `201` first stamp or extra note | `400` scores or note; `302` if signed out |
+| `createReview` | USER | `201` first stamp or extra note | `400` scores or note, or café not live in the active season; `302` if signed out; `403` if RLS denies; `500` otherwise |
 | `deleteReview` | USER | `200` own row; recount stamps | `403` another user; `302` if signed out |
 | `signOut` | session | `200` | — |
 | `getExplore` | public | `200` cafés, averages, stamp overlay | — |
@@ -186,7 +186,18 @@ RLS is on for all four tables. Supabase's default table grants are revoked; only
 - Review: each score is an integer 1–5; `note` is 10–500 after trim and sanitizing.
 - Concierge: `timeBudget ∈ {60, 90, 120, 180}` (default 120); `mode ∈ {"foot", "bike"}`.
 
-`[TODO: Teammate to finalize]` action module split, the `400` body (`{ field, message }`), and which reads are Server Actions vs Route Handlers.
+**`createReview` result** (`app/actions/reviews.ts` → `lib/reviews/createReview.ts`). Actions return their status in the body instead of throwing or redirecting, so the client decides what to show:
+
+| Status | Body | Client |
+| :--- | :--- | :--- |
+| `302` | `{ location }`: `/sign-in?redirect_url=%2F%3Fcafe%3D<id>` (or `/` when the id isn't a uuid) | `location.assign(location)`; EXPLORE reopens the drawer from `?cafe=` (AC 5.1) |
+| `400` | `{ fieldErrors: { cafeId?, coffeeQuality?, ambiance?, workspaceFriendliness?, note? }, formError? }` | Inline errors by field; `formError` when the café is retired or no season is active |
+| `201` | `{ review, firstStamp, uniqueCafes }`: `review` is the `Review` type with `authorName` | `firstStamp` runs the 500 ms unlock (AC 5.4); a repeat review has `firstStamp: false` and the same `uniqueCafes` (AC 5.5) |
+| `403` / `500` | `{ formError }` | Toast; the server logs only the error code |
+
+Order: Clerk session (no query) → Zod → `ensure_current_user` → `active_cafes` → insert with `user_id` from its column default. The note is measured with `noteLength` (code points, like `char_length`); the drawer's `n/500` counter should use `noteLength` and `NOTE_MAX` from `lib/validations/review.ts`.
+
+`[TODO: Teammate to finalize]` which reads are Server Actions vs Route Handlers.
 
 ## 4. AI Concierge Tooling Architecture (Claude Agent SDK)
 

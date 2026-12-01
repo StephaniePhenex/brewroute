@@ -60,15 +60,60 @@ function fakeStore({
   return { store, inserted };
 }
 
-function deps(overrides: Partial<CreateReviewDeps> = {}): CreateReviewDeps {
+type DepsOverrides = Partial<Omit<CreateReviewDeps, "getStore">> & {
+  store?: ReviewStore;
+};
+
+/** Deps plus a handle on the store that `getStore` hands out. */
+function deps(
+  overrides: DepsOverrides = {}
+): CreateReviewDeps & { store: ReviewStore } {
+  const { store = fakeStore().store, ...rest } = overrides;
   return {
     isSignedIn: vi.fn(async () => true),
     getSession: vi.fn(async () => WREN),
-    store: fakeStore().store,
     logError: vi.fn(),
-    ...overrides,
+    ...rest,
+    store,
+    getStore: vi.fn(() => store),
   };
 }
+
+describe("createReview — the store is built only when needed", () => {
+  it("never builds the store (or its Supabase client) when signed out", async () => {
+    const d = deps({ isSignedIn: vi.fn(async () => false) });
+
+    const result = await createReview(validInput(), d);
+
+    expect(result.status).toBe(302);
+    expect(d.getStore).not.toHaveBeenCalled();
+  });
+
+  it("never builds the store when validation fails", async () => {
+    const d = deps();
+
+    const result = await createReview(validInput({ ambiance: 0 }), d);
+
+    expect(result.status).toBe(400);
+    expect(d.getStore).not.toHaveBeenCalled();
+  });
+
+  it("maps a store that can't be built (e.g. missing env) to 500", async () => {
+    const logError = vi.fn();
+    const d = deps({ logError });
+    d.getStore = vi.fn(() => {
+      throw new Error("Missing environment variable: NEXT_PUBLIC_SUPABASE_URL");
+    });
+
+    const result = await createReview(validInput(), d);
+
+    expect(result).toEqual({
+      status: 500,
+      formError: "Something went wrong. Please try again.",
+    });
+    expect(logError).toHaveBeenCalledWith("createReview.store", undefined);
+  });
+});
 
 describe("createReview — signed out (AC 5.1)", () => {
   it("returns 302 to sign-in, coming back to that café", async () => {
@@ -300,7 +345,7 @@ describe("createReview — database errors", () => {
     const result = await createReview(validInput(), {
       isSignedIn: async () => true,
       getSession: async () => WREN,
-      store,
+      getStore: () => store,
     });
 
     expect(result.status).toBe(500);

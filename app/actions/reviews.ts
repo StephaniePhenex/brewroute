@@ -37,7 +37,7 @@ export async function createReviewAction(
           displayNameFromClerkUser(await currentUser()),
         ensureUser: supabaseEnsureUser(supabase),
       }),
-    store: createSupabaseReviewStore(supabase),
+    getStore: () => createSupabaseReviewStore(supabase),
   });
 
   if (result.status === 201) revalidatePath("/");

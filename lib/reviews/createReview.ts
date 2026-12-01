@@ -55,7 +55,11 @@ export class DatabaseError extends Error {
 export interface CreateReviewDeps {
   isSignedIn(): Promise<boolean>;
   getSession(): Promise<ExplorerSession | null>;
-  store: ReviewStore;
+  /**
+   * Builds the user-scoped store. Called only after the sign-in check and
+   * validation, so a signed-out request never needs Supabase configured.
+   */
+  getStore(): ReviewStore;
   /** Server-side log of failures; receives only an event name and code. */
   logError?(event: string, code: string | undefined): void;
 }
@@ -98,6 +102,7 @@ export async function createReview(
   input: unknown,
   deps: CreateReviewDeps
 ): Promise<CreateReviewResult> {
+  const store = deps.getStore(); // RED: built before the sign-in check
   if (!(await deps.isSignedIn())) return signInRedirect(returnPathFor(input));
 
   const parsed = parseReviewInput(input);
@@ -110,17 +115,17 @@ export async function createReview(
     if (!session) return signInRedirect(returnPathFor(input));
 
     step = "createReview.cafe";
-    const cafe = await deps.store.findLiveCafe(data.cafeId);
+    const cafe = await store.findLiveCafe(data.cafeId);
     if (!cafe) return { status: 400, fieldErrors: {}, formError: NOT_OPEN };
 
     step = "createReview.history";
     const reviewed = new Set(
-      await deps.store.listOwnCafeIds(session.userId, cafe.seasonId)
+      await store.listOwnCafeIds(session.userId, cafe.seasonId)
     );
     const firstStamp = !reviewed.has(cafe.id);
 
     step = "createReview.insert";
-    const inserted = await deps.store.insertReview({
+    const inserted = await store.insertReview({
       cafeId: cafe.id,
       seasonId: cafe.seasonId,
       coffeeQuality: data.coffeeQuality,

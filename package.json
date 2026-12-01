@@ -12,15 +12,18 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "db:types": "node scripts/db-types.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.10.10",
+    "@supabase/supabase-js": "^2.120.0",
     "leaflet": "^1.9.4",
     "next": "15.5.29",
     "react": "19.1.10",
     "react-dom": "19.1.10",
-    "react-leaflet": "^5.0.0"
+    "react-leaflet": "^5.0.0",
+    "server-only": "^0.0.1"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",

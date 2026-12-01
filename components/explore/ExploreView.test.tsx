@@ -479,4 +479,72 @@ describe("Issue #7 — drawer check-in wired to createReview", () => {
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
+
+  // The default fixture is already at 3 / 3, so raise the bar to watch it move.
+  function renderWithMin(minCheckins: number) {
+    render(
+      <ExploreView
+        data={{
+          ...MOCK_EXPLORE_DATA,
+          season: { ...MOCK_EXPLORE_DATA.season, minCheckins },
+        }}
+        session={MOCK_EXPLORER}
+      />
+    );
+    return screen.getByRole("progressbar", { name: /raffle/i });
+  }
+
+  async function checkInAt(cafeId: string, name: string) {
+    const user = userEvent.setup();
+    await user.click(card(cafeId)!);
+    await checkIn(user, screen.getByRole("dialog", { name }));
+    return screen.getByRole("dialog", { name });
+  }
+
+  it("advances the raffle progress bar on a first check-in (AC 5.3)", async () => {
+    submitMock.mockResolvedValue(created("cafe-rosehip", true));
+    const bar = renderWithMin(5);
+    expect(bar).toHaveAttribute("aria-valuenow", "3");
+
+    const dialog = await checkInAt("cafe-rosehip", "Rosehip Espresso Bar");
+    await within(dialog).findByTestId("stamp-unlock");
+
+    expect(bar).toHaveAttribute("aria-valuenow", "4");
+    expect(bar).toHaveAttribute("aria-valuemax", "5");
+    expect(bar.firstElementChild).toHaveStyle({ width: "80%" });
+    expect(bar.firstElementChild).toHaveClass("bg-mustard");
+    expect(
+      screen.getByText("4 / 5 cafés visited to unlock raffle entry")
+    ).toBeInTheDocument();
+  });
+
+  it("leaves the progress bar alone on a repeat review (AC 5.5)", async () => {
+    submitMock.mockResolvedValue(created("cafe-paper-lantern", false));
+    const bar = renderWithMin(5);
+
+    const dialog = await checkInAt(
+      "cafe-paper-lantern",
+      "Paper Lantern Coffee"
+    );
+    await within(dialog).findByRole("status");
+
+    expect(bar).toHaveAttribute("aria-valuenow", "3");
+    expect(bar.firstElementChild).toHaveStyle({ width: "60%" });
+    expect(
+      screen.getByText("3 / 5 cafés visited to unlock raffle entry")
+    ).toBeInTheDocument();
+  });
+
+  it("turns the bar sage when the check-in reaches min_checkins", async () => {
+    submitMock.mockResolvedValue(created("cafe-rosehip", true));
+    const bar = renderWithMin(4);
+    expect(bar.firstElementChild).toHaveClass("bg-mustard");
+
+    const dialog = await checkInAt("cafe-rosehip", "Rosehip Espresso Bar");
+    await within(dialog).findByTestId("stamp-unlock");
+
+    expect(bar).toHaveAttribute("aria-valuenow", "4");
+    expect(bar.firstElementChild).toHaveStyle({ width: "100%" });
+    expect(bar.firstElementChild).toHaveClass("bg-sage");
+  });
 });

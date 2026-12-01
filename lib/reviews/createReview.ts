@@ -1,6 +1,16 @@
-// RED stub (Issue #7): signatures only; implemented in the next commit.
-import type { Review, ExplorerSession } from "@/lib/types/explore";
-import type { ReviewFieldErrors } from "@/lib/validations/review";
+// Check-in logic for the createReview Server Action (Issue #7, AC 5.1–5.5).
+//
+// Order: Clerk session (302) → Zod (400) → users row → live café → insert.
+// The signed-out check comes first and touches no database, so a signed-out
+// visitor is always sent to sign-in. Every query runs through a ReviewStore
+// built on the user's own Clerk token, so RLS (reviews_insert_own) is the
+// final authority; the result codes here only make its decisions readable.
+import { signInRedirect } from "@/lib/auth/rbac";
+import type { ExplorerSession, Review } from "@/lib/types/explore";
+import {
+  parseReviewInput,
+  type ReviewFieldErrors,
+} from "@/lib/validations/review";
 
 export interface LiveCafe {
   id: string;
@@ -56,14 +66,95 @@ export type CreateReviewResult =
   | {
       status: 201;
       review: Review;
+      /** True on the user's first review of this café: run the AC 5.4 unlock. */
       firstStamp: boolean;
+      /** Unique cafés reviewed this season, retired ones included (AC 3.1). */
       uniqueCafes: number;
     }
   | { status: 403 | 500; formError: string };
 
+const NOT_OPEN = "This café isn't open for check-ins this season.";
+const FORBIDDEN = "You can't check in here right now.";
+const FAILED = "Something went wrong. Please try again.";
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** `/?cafe=<id>` so the drawer reopens after sign-in (AC 5.1), else `/`. */
+function returnPathFor(input: unknown): string {
+  const cafeId =
+    typeof input === "object" && input !== null
+      ? (input as { cafeId?: unknown }).cafeId
+      : undefined;
+  return typeof cafeId === "string" && GUID.test(cafeId)
+    ? `/?cafe=${cafeId}`
+    : "/";
+}
+
+function defaultLogError(event: string, code: string | undefined): void {
+  console.error(`[${event}] failed (code ${code ?? "unknown"})`);
+}
+
 export async function createReview(
-  _input: unknown,
-  _deps: CreateReviewDeps
+  input: unknown,
+  deps: CreateReviewDeps
 ): Promise<CreateReviewResult> {
-  throw new Error("not implemented");
+  if (!(await deps.isSignedIn())) return signInRedirect(returnPathFor(input));
+
+  const parsed = parseReviewInput(input);
+  if (!parsed.ok) return { status: 400, fieldErrors: parsed.fieldErrors };
+  const data = parsed.data;
+
+  let step = "createReview.session";
+  try {
+    const session = await deps.getSession();
+    if (!session) return signInRedirect(returnPathFor(input));
+
+    step = "createReview.cafe";
+    const cafe = await deps.store.findLiveCafe(data.cafeId);
+    if (!cafe) return { status: 400, fieldErrors: {}, formError: NOT_OPEN };
+
+    step = "createReview.history";
+    const reviewed = new Set(
+      await deps.store.listOwnCafeIds(session.userId, cafe.seasonId)
+    );
+    const firstStamp = !reviewed.has(cafe.id);
+
+    step = "createReview.insert";
+    const inserted = await deps.store.insertReview({
+      cafeId: cafe.id,
+      seasonId: cafe.seasonId,
+      coffeeQuality: data.coffeeQuality,
+      ambiance: data.ambiance,
+      workspaceFriendliness: data.workspaceFriendliness,
+      note: data.note,
+    });
+    reviewed.add(cafe.id);
+
+    return {
+      status: 201,
+      firstStamp,
+      uniqueCafes: reviewed.size,
+      review: {
+        id: inserted.id,
+        userId: inserted.userId,
+        cafeId: cafe.id,
+        seasonId: cafe.seasonId,
+        coffeeQuality: data.coffeeQuality,
+        ambiance: data.ambiance,
+        workspaceFriendliness: data.workspaceFriendliness,
+        note: data.note,
+        createdAt: inserted.createdAt,
+        authorName: session.displayName,
+      },
+    };
+  } catch (error) {
+    const code = error instanceof DatabaseError ? error.code : undefined;
+    (deps.logError ?? defaultLogError)(step, code);
+    if (code === "42501") return { status: 403, formError: FORBIDDEN };
+    // FK (café/season mismatch) or CHECK: the café changed under us.
+    if (code === "23503" || code === "23514") {
+      return { status: 400, fieldErrors: {}, formError: NOT_OPEN };
+    }
+    return { status: 500, formError: FAILED };
+  }
 }

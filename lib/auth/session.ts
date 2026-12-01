@@ -1,5 +1,10 @@
-// RED stub (Issue #7): signatures only; implemented in the next commit.
+// The signed-in Explorer as the database knows them (Issue #7, decisions 3
+// and 5). `userId` is users.id (uuid), the value reviews.user_id holds, not
+// the Clerk `user_…` id, so stamp utilities can compare the two directly.
+// `role` comes from users.role via public.ensure_current_user, never from a
+// token claim.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { DatabaseError } from "@/lib/reviews/createReview";
 import type { Database } from "@/lib/supabase/database.types";
 import type { ExplorerSession } from "@/lib/types/explore";
 
@@ -20,20 +25,40 @@ export interface ClerkNameFields {
   username?: string | null;
 }
 
-export function displayNameFromClerkUser(
-  _user: ClerkNameFields | null
-): string {
-  throw new Error("not implemented");
+/** "First Last", else the username, else "Explorer". The DB cleans it too. */
+export function displayNameFromClerkUser(user: ClerkNameFields | null): string {
+  const full = [user?.firstName, user?.lastName]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(" ");
+  return full || user?.username?.trim() || "Explorer";
 }
 
 export function supabaseEnsureUser(
-  _client: Pick<SupabaseClient<Database>, "rpc">
+  client: Pick<SupabaseClient<Database>, "rpc">
 ): ExplorerSessionDeps["ensureUser"] {
-  throw new Error("not implemented");
+  return async (displayName) => {
+    const { data, error } = await client.rpc(
+      "ensure_current_user",
+      displayName === null ? {} : { p_display_name: displayName }
+    );
+    if (error) throw new DatabaseError(error.code, error.message);
+    const row = data?.[0];
+    return row
+      ? { userId: row.id, displayName: row.display_name, role: row.role }
+      : null;
+  };
 }
 
+/**
+ * Loads the caller's users row, creating it on first sign-in. Clerk's user
+ * API is only called when the row is missing.
+ */
 export async function getExplorerSession(
-  _deps: ExplorerSessionDeps
+  deps: ExplorerSessionDeps
 ): Promise<ExplorerSession | null> {
-  throw new Error("not implemented");
+  if (!(await deps.getClerkUserId())) return null;
+  const existing = await deps.ensureUser(null);
+  if (existing) return existing;
+  return deps.ensureUser(await deps.getDisplayName());
 }

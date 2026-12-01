@@ -31,6 +31,8 @@ export interface ExploreViewProps {
   data: ExploreData;
   session: ExplorerSession | null;
   routeOverlay?: RouteOverlay;
+  /** `?cafe=<id>`: reopen this café's drawer after sign-in (AC 5.1). */
+  initialCafeId?: string;
 }
 
 export function ExploreView({ data, session, routeOverlay }: ExploreViewProps) {
@@ -146,7 +148,17 @@ export function ExploreView({ data, session, routeOverlay }: ExploreViewProps) {
 
       <footer aria-hidden="true" className="h-3 bg-burg" />
 
-      {openStop && <CafeDossierDrawer stop={openStop} onClose={closeDrawer} />}
+      {openStop && (
+        <CafeDossierDrawer
+          stop={openStop}
+          onClose={closeDrawer}
+          session={session}
+          onSubmitReview={async () => {
+            throw new Error("Not implemented");
+          }}
+          onReviewCreated={() => undefined}
+        />
+      )}
     </div>
   );
 }

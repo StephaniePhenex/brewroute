@@ -1,5 +1,9 @@
-// Check-in form contract (AC 5.2). Field names mirror the `reviews` columns in
-// camelCase; the server action (Issue 7, Partner A) re-validates with Zod.
+// Check-in form contract (AC 5.2). The submit result is the createReview
+// Server Action's own CreateReviewResult. Validation mirrors
+// lib/validations/review.ts without importing it, so zod stays out of the
+// client bundle; checkIn.test.ts keeps the two in lockstep.
+import type { CreateReviewResult } from "@/lib/reviews/createReview";
+import type { ReviewInput } from "@/lib/validations/review";
 
 export const NOTE_MIN = 10;
 export const NOTE_MAX = 500;
@@ -14,20 +18,10 @@ export interface CheckInDraft {
   note: string;
 }
 
-export interface CheckInInput {
-  cafeId: string;
-  coffeeQuality: number;
-  ambiance: number;
-  workspaceFriendliness: number;
-  note: string;
-}
-
+export type CheckInInput = ReviewInput;
 export type CheckInErrors = Partial<Record<CheckInField, string>>;
-
-export type CheckInResult =
-  | { ok: true; firstStamp: boolean }
-  | { ok: false; message: string; fieldErrors?: CheckInErrors };
-
+export type CheckInResult = CreateReviewResult;
+export type CreatedReview = Extract<CreateReviewResult, { status: 201 }>;
 export type SubmitReview = (input: CheckInInput) => Promise<CheckInResult>;
 
 export type CheckInValidation =

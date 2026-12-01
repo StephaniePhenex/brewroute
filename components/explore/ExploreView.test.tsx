@@ -3,7 +3,18 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ExploreView } from "@/components/explore/ExploreView";
 import type { CityMapProps } from "@/components/map/types";
-import { MOCK_EXPLORE_DATA, MOCK_EXPLORER } from "@/lib/mocks/explore";
+import { createReviewAction } from "@/app/actions/reviews";
+import type { CreatedReview } from "@/components/dossier/checkIn";
+import { signInLocation } from "@/lib/auth/rbac";
+import {
+  MOCK_EXPLORE_DATA,
+  MOCK_EXPLORER,
+  MOCK_SEASON,
+} from "@/lib/mocks/explore";
+
+// The real action needs Clerk and Supabase; the drawer only sees its result.
+vi.mock("@/app/actions/reviews", () => ({ createReviewAction: vi.fn() }));
+const submitMock = vi.mocked(createReviewAction);
 
 // Leaflet cannot render in jsdom. Swap the client map for a stub that honours
 // the same CityMapProps contract: the real TagFilterBar plus one button per pin.
@@ -314,5 +325,155 @@ describe("AC 7.5 handoff — concierge route overlay", () => {
       "data-highlighted",
       "false"
     );
+  });
+});
+
+describe("Issue #7 — drawer check-in wired to createReview", () => {
+  const NOTE = "Velvety cortado and a slow jazz record on.";
+
+  function created(cafeId: string, firstStamp: boolean): CreatedReview {
+    return {
+      status: 201,
+      firstStamp,
+      uniqueCafes: 4,
+      review: {
+        id: `review-new-${cafeId}`,
+        userId: MOCK_EXPLORER.userId,
+        cafeId,
+        seasonId: MOCK_SEASON.id,
+        coffeeQuality: 5,
+        ambiance: 5,
+        workspaceFriendliness: 5,
+        note: NOTE,
+        createdAt: "2026-12-01T20:00:00.000Z",
+        authorName: MOCK_EXPLORER.displayName,
+      },
+    };
+  }
+
+  async function checkIn(
+    user: ReturnType<typeof userEvent.setup>,
+    dialog: HTMLElement
+  ) {
+    const d = within(dialog);
+    for (const name of [
+      "Coffee quality",
+      "Ambiance",
+      "Workspace friendliness",
+    ]) {
+      await user.click(
+        within(d.getByRole("radiogroup", { name })).getByRole("radio", {
+          name: "5",
+        })
+      );
+    }
+    await user.type(d.getByLabelText("Tasting note"), NOTE);
+    await user.click(d.getByRole("button", { name: "Stamp this café" }));
+  }
+
+  beforeEach(() => {
+    submitMock.mockReset();
+  });
+
+  it("stamps the café across storefront, pin, card, and counter on a first check-in (AC 5.3 / 5.4)", async () => {
+    submitMock.mockResolvedValue(created("cafe-rosehip", true));
+    const user = userEvent.setup();
+    renderSignedIn();
+    await user.click(card("cafe-rosehip")!);
+    const dialog = screen.getByRole("dialog", {
+      name: "Rosehip Espresso Bar",
+    });
+    await checkIn(user, dialog);
+
+    expect(submitMock).toHaveBeenCalledWith(
+      expect.objectContaining({ cafeId: "cafe-rosehip", note: NOTE })
+    );
+    expect(await within(dialog).findByTestId("stamp-unlock")).toBeVisible();
+    expect(screen.getByText("3/6 STAMPS")).toBeInTheDocument();
+    expect(storefront("cafe-rosehip")).toHaveAccessibleName(
+      "Stop 02, Rosehip Espresso Bar, stamped"
+    );
+    expect(pin("cafe-rosehip")).toHaveAttribute("data-stamped", "true");
+    expect(within(card("cafe-rosehip")!).getByText("✓ STAMPED")).toBeVisible();
+    // The drawer header and community notes pick up the new review too.
+    expect(within(dialog).getByText(/STOP 02 · STAMPED/)).toBeInTheDocument();
+    expect(within(dialog).getByText(`“${NOTE}”`)).toBeInTheDocument();
+  });
+
+  it("saves a repeat review without adding a stamp (AC 5.5)", async () => {
+    submitMock.mockResolvedValue(created("cafe-paper-lantern", false));
+    const user = userEvent.setup();
+    renderSignedIn();
+    await user.click(card("cafe-paper-lantern")!);
+    const dialog = screen.getByRole("dialog", {
+      name: "Paper Lantern Coffee",
+    });
+    await checkIn(user, dialog);
+
+    expect(await within(dialog).findByRole("status")).toHaveTextContent(
+      /already stamped/
+    );
+    expect(screen.getByText("2/6 STAMPS")).toBeInTheDocument();
+  });
+
+  it("leaves every view unstamped when createReview rejects the check-in", async () => {
+    submitMock.mockResolvedValue({
+      status: 400,
+      fieldErrors: {},
+      formError: "This café isn't open for check-ins this season.",
+    });
+    const user = userEvent.setup();
+    renderSignedIn();
+    await user.click(card("cafe-rosehip")!);
+    const dialog = screen.getByRole("dialog", {
+      name: "Rosehip Espresso Bar",
+    });
+    await checkIn(user, dialog);
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "This café isn't open for check-ins this season."
+    );
+    expect(screen.getByText("2/6 STAMPS")).toBeInTheDocument();
+    expect(pin("cafe-rosehip")).toHaveAttribute("data-stamped", "false");
+  });
+
+  it("shows signed-out visitors a Google sign-in link back to the café (AC 5.1)", async () => {
+    const user = userEvent.setup();
+    render(<ExploreView data={MOCK_EXPLORE_DATA} session={null} />);
+    await user.click(card("cafe-rosehip")!);
+    const dialog = screen.getByRole("dialog", {
+      name: "Rosehip Espresso Bar",
+    });
+
+    expect(
+      within(dialog).getByRole("link", { name: /sign in with google/i })
+    ).toHaveAttribute("href", signInLocation("/?cafe=cafe-rosehip"));
+    expect(
+      within(dialog).queryByLabelText("Tasting note")
+    ).not.toBeInTheDocument();
+  });
+
+  it("reopens the café's drawer after sign-in via ?cafe= (AC 5.1)", () => {
+    render(
+      <ExploreView
+        data={MOCK_EXPLORE_DATA}
+        session={MOCK_EXPLORER}
+        initialCafeId="cafe-fern-filter"
+      />
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Fern & Filter" })
+    ).toBeInTheDocument();
+  });
+
+  it("ignores an unknown or retired ?cafe= id", () => {
+    render(
+      <ExploreView
+        data={MOCK_EXPLORE_DATA}
+        session={MOCK_EXPLORER}
+        initialCafeId="cafe-marigold"
+      />
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

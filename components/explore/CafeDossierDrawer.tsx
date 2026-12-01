@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import type { CreatedReview, SubmitReview } from "@/components/dossier/checkIn";
 import type { ExploreStop } from "@/components/explore/types";
+import type { ExplorerSession } from "@/lib/types/explore";
 import {
   appleMapsUrl,
   criterionAverages,
@@ -29,6 +31,10 @@ const FOCUSABLE =
 export interface CafeDossierDrawerProps {
   stop: ExploreStop;
   onClose: () => void;
+  /** `null` shows the Google sign-in prompt instead of the form (AC 5.1). */
+  session: ExplorerSession | null;
+  onSubmitReview: SubmitReview;
+  onReviewCreated: (result: CreatedReview) => void;
 }
 
 export function CafeDossierDrawer({

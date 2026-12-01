@@ -8,6 +8,7 @@ import {
   validateCheckIn,
   type CheckInDraft,
   type CheckInErrors,
+  type CreatedReview,
   type ScoreField,
   type SubmitReview,
 } from "@/components/dossier/checkIn";
@@ -38,6 +39,10 @@ export interface CheckInFormProps {
   tone: StampTone;
   /** Injected so the drawer can pass the `createReview` Server Action. */
   onSubmitReview: SubmitReview;
+  /** Called with the 201 so the explorer can re-derive stamp state. */
+  onCreated?: (result: CreatedReview) => void;
+  /** Follows a 302 to sign-in; defaults to a full-page navigation. */
+  onRedirect?: (location: string) => void;
 }
 
 export function CheckInForm({
@@ -94,13 +99,9 @@ export function CheckInForm({
     inFlight.current = true;
     setPhase("submitting");
     try {
-      const response = await onSubmitReview(result.input);
-      if (response.ok) {
-        setPhase(response.firstStamp ? "stamped" : "saved");
-        return;
-      }
-      setErrors(response.fieldErrors ?? {});
-      setAlert(response.message);
+      // RED stub: CreateReviewResult handling lands in the feat: commit.
+      await onSubmitReview(result.input);
+      setAlert(GENERIC_ERROR);
     } catch {
       setAlert(GENERIC_ERROR);
     } finally {

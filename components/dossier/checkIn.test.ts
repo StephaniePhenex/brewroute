@@ -6,6 +6,12 @@ import {
   validateCheckIn,
   type CheckInDraft,
 } from "@/components/dossier/checkIn";
+import {
+  NOTE_MAX as SERVER_NOTE_MAX,
+  NOTE_MIN as SERVER_NOTE_MIN,
+  parseReviewInput,
+  sanitizeText,
+} from "@/lib/validations/review";
 
 const VALID: CheckInDraft = {
   coffeeQuality: 4,
@@ -86,5 +92,42 @@ describe("validateCheckIn (AC 5.2)", () => {
       note: "a".repeat(NOTE_MAX + 1),
     });
     expect(!result.ok && result.errors.note).toMatch(/500 characters or fewer/);
+  });
+});
+
+// The form mirrors lib/validations/review.ts without importing it, so zod
+// stays out of the client bundle. These tests keep the two in lockstep.
+describe("parity with the server Zod schema", () => {
+  const CAFE = "00000000-0000-4000-8000-000000000001";
+
+  it("shares the note bounds", () => {
+    expect([NOTE_MIN, NOTE_MAX]).toEqual([SERVER_NOTE_MIN, SERVER_NOTE_MAX]);
+  });
+
+  it.each([
+    "  <b>Silky</b> body  ",
+    "nul\u0000byte in the middle of a note",
+    "☕️".repeat(5),
+  ])("cleans %j exactly like sanitizeText", (raw) => {
+    expect(cleanNote(raw)).toBe(sanitizeText(raw));
+  });
+
+  it.each([
+    ["valid", VALID],
+    ["9 chars", { ...VALID, note: "a".repeat(9) }],
+    ["10 emoji", { ...VALID, note: "🍑".repeat(10) }],
+    ["500 emoji", { ...VALID, note: "🍑".repeat(500) }],
+    ["501 emoji", { ...VALID, note: "🍑".repeat(501) }],
+    ["tags only", { ...VALID, note: "<<<<<<<<<<<<>>>" }],
+    ["score 0", { ...VALID, coffeeQuality: 0 }],
+    ["score 4.5", { ...VALID, ambiance: 4.5 }],
+  ])("agrees with parseReviewInput on %s", (_label, draft) => {
+    const client = validateCheckIn(CAFE, draft);
+    const server = parseReviewInput({ cafeId: CAFE, ...draft });
+    expect(client.ok).toBe(server.ok);
+    if (client.ok && server.ok) expect(client.input).toEqual(server.data);
+    if (!client.ok && !server.ok) {
+      expect(client.errors).toEqual(server.fieldErrors);
+    }
   });
 });

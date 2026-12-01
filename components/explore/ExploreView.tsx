@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState } from "react";
+import { createReviewAction } from "@/app/actions/reviews";
+import type { CreatedReview } from "@/components/dossier/checkIn";
 import { CafeDossierDrawer } from "@/components/explore/CafeDossierDrawer";
 import { Masthead } from "@/components/explore/Masthead";
 import { PassportGrid } from "@/components/explore/PassportGrid";
@@ -24,6 +26,7 @@ import {
 import type {
   ExploreData,
   ExplorerSession,
+  Review,
   RouteOverlay,
 } from "@/lib/types/explore";
 
@@ -35,40 +38,53 @@ export interface ExploreViewProps {
   initialCafeId?: string;
 }
 
-export function ExploreView({ data, session, routeOverlay }: ExploreViewProps) {
+export function ExploreView({
+  data,
+  session,
+  routeOverlay,
+  initialCafeId,
+}: ExploreViewProps) {
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  // Unknown or retired ids match no live stop, so no drawer opens.
+  const [openId, setOpenId] = useState<string | null>(initialCafeId ?? null);
+  // Check-ins saved this visit, shown before revalidatePath("/") refreshes
+  // `data`; deduped by id once the server copy arrives.
+  const [newReviews, setNewReviews] = useState<Review[]>([]);
   const cardRefs = useRef(new Map<string, HTMLButtonElement>());
 
+  const reviews = useMemo(() => {
+    const known = new Set(data.reviews.map((r) => r.id));
+    return [...data.reviews, ...newReviews.filter((r) => !known.has(r.id))];
+  }, [data.reviews, newReviews]);
   const live = useMemo(() => liveCafes(data.cafes), [data.cafes]);
   const tags = useMemo(() => collectTags(live), [live]);
   const stampedIds = useMemo(
     () =>
       stampedCafeIds(
-        data.reviews,
+        reviews,
         session,
         data.season.id,
         new Set(live.map((c) => c.id))
       ),
-    [data.reviews, data.season.id, live, session]
+    [reviews, data.season.id, live, session]
   );
 
   const stops = useMemo<ExploreStop[]>(
     () =>
       live.map((cafe, index) => {
-        const reviews = data.reviews.filter((r) => r.cafeId === cafe.id);
+        const cafeReviews = reviews.filter((r) => r.cafeId === cafe.id);
         return {
           cafe,
           index,
           stop: stopLabel(index),
           stamped: stampedIds.has(cafe.id),
           visible: matchesAllTags(cafe, selectedTags),
-          reviews,
-          rating: averageRating(reviews),
+          reviews: cafeReviews,
+          rating: averageRating(cafeReviews),
         };
       }),
-    [live, data.reviews, stampedIds, selectedTags]
+    [live, reviews, stampedIds, selectedTags]
   );
 
   // A concierge route (Issue 11) highlights its first stop until the user
@@ -79,8 +95,8 @@ export function ExploreView({ data, session, routeOverlay }: ExploreViewProps) {
   // Raffle progress uses the eligibility count (retired cafés included), not
   // the live stamp count shown in the header.
   const raffleCount = useMemo(
-    () => raffleCafeIds(data.reviews, session, data.season.id).size,
-    [data.reviews, data.season.id, session]
+    () => raffleCafeIds(reviews, session, data.season.id).size,
+    [reviews, data.season.id, session]
   );
   const progress = raffleProgress(raffleCount, data.season.minCheckins);
 
@@ -104,6 +120,10 @@ export function ExploreView({ data, session, routeOverlay }: ExploreViewProps) {
   }, []);
 
   const closeDrawer = useCallback(() => setOpenId(null), []);
+  const addReview = useCallback(
+    ({ review }: CreatedReview) => setNewReviews((r) => [...r, review]),
+    []
+  );
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -153,10 +173,8 @@ export function ExploreView({ data, session, routeOverlay }: ExploreViewProps) {
           stop={openStop}
           onClose={closeDrawer}
           session={session}
-          onSubmitReview={async () => {
-            throw new Error("Not implemented");
-          }}
-          onReviewCreated={() => undefined}
+          onSubmitReview={createReviewAction}
+          onReviewCreated={addReview}
         />
       )}
     </div>

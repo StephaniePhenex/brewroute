@@ -266,13 +266,13 @@ describe("AC 4.8 — Café Dossier drawer", () => {
     }
   });
 
-  it("is read-only this sprint and closes on Escape", async () => {
+  it("closes on Escape", async () => {
     const user = userEvent.setup();
     renderSignedIn();
     await user.click(card("cafe-rosehip")!);
-    const dialog = screen.getByRole("dialog", { name: "Rosehip Espresso Bar" });
-    expect(dialog.querySelector("form")).toBeNull();
-    expect(within(dialog).queryByRole("textbox")).toBeNull();
+    expect(
+      screen.getByRole("dialog", { name: "Rosehip Espresso Bar" })
+    ).toBeInTheDocument();
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -285,11 +285,14 @@ describe("AC 4.8 — Café Dossier drawer", () => {
     await user.click(trigger);
     const dialog = screen.getByRole("dialog", { name: "Paper Lantern Coffee" });
     const close = within(dialog).getByRole("button", { name: "Close dossier" });
-    const apple = within(dialog).getByRole("link", { name: /apple maps/i });
+    // The check-in form (Issue #7) is now the drawer's last section.
+    const submit = within(dialog).getByRole("button", {
+      name: "Stamp this café",
+    });
 
     expect(close).toHaveFocus();
     await user.tab({ shift: true });
-    expect(apple).toHaveFocus();
+    expect(submit).toHaveFocus();
     await user.tab();
     expect(close).toHaveFocus();
 

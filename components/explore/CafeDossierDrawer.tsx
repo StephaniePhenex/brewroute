@@ -1,15 +1,20 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { CheckInForm } from "@/components/dossier/CheckInForm";
 import type { CreatedReview, SubmitReview } from "@/components/dossier/checkIn";
+import { CARD_INKS } from "@/components/explore/skins";
 import type { ExploreStop } from "@/components/explore/types";
-import type { ExplorerSession } from "@/lib/types/explore";
+import { STORE_SKINS } from "@/components/storefront";
+import { signInLocation } from "@/lib/auth/rbac";
 import {
   appleMapsUrl,
   criterionAverages,
   formatRating,
   googleMapsUrl,
+  skinIndex,
 } from "@/lib/exploreUtils";
+import type { ExplorerSession } from "@/lib/types/explore";
 
 // Archive dates are stored in UTC and shown in Vancouver time.
 const dateFormat = new Intl.DateTimeFormat("en-CA", {
@@ -40,11 +45,15 @@ export interface CafeDossierDrawerProps {
 export function CafeDossierDrawer({
   stop: s,
   onClose,
+  session,
+  onSubmitReview,
+  onReviewCreated,
 }: CafeDossierDrawerProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = `dossier-${s.cafe.id}`;
   const criteria = criterionAverages(s.reviews);
+  const skin = skinIndex(s.index);
   const notes = [...s.reviews].sort((a, b) =>
     b.createdAt.localeCompare(a.createdAt)
   );
@@ -218,10 +227,34 @@ export function CafeDossierDrawer({
             </a>
           </section>
 
-          <p className="rounded-card border-[1.5px] border-dashed border-lockedLine bg-lockedBg p-4 text-sm text-lockedInk">
-            Check-ins are opening soon — your rating and tasting note will
-            unlock this café&apos;s colours.
-          </p>
+          <section aria-label="Check in">
+            {session ? (
+              <CheckInForm
+                cafeId={s.cafe.id}
+                cafeName={s.cafe.name}
+                tone={{
+                  fill: STORE_SKINS[skin].wall,
+                  ink: CARD_INKS[skin],
+                }}
+                onSubmitReview={onSubmitReview}
+                onCreated={onReviewCreated}
+              />
+            ) : (
+              <div className="flex flex-col items-start gap-3 rounded-card border-[1.5px] border-dashed border-lockedLine bg-lockedBg p-4 text-sm text-lockedInk">
+                <p>
+                  Sign in to rate this café and leave a tasting note — your
+                  first check-in unlocks its colours.
+                </p>
+                <a
+                  // AC 5.1: Clerk's Google sign-in, then back to this drawer.
+                  href={signInLocation(`/?cafe=${s.cafe.id}`)}
+                  className="awa-btn bg-burg px-4 py-2 font-label text-sm font-bold tracking-[0.08em] text-pink"
+                >
+                  Sign in with Google to check in
+                </a>
+              </div>
+            )}
+          </section>
         </div>
       </div>
     </div>

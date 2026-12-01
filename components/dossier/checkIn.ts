@@ -33,9 +33,14 @@ const SCORE_FIELDS: readonly ScoreField[] = [
   "workspaceFriendliness",
 ];
 
-/** Same cleaning the server applies: strip `<` / `>`, then trim. */
+/** Same cleaning as `sanitizeText`: strip `<`, `>` and NUL, then trim. */
 export function cleanNote(raw: string): string {
-  return raw.replace(/[<>]/g, "").trim();
+  return raw.replace(/[<>\u0000]/g, "").trim();
+}
+
+/** Code points, the unit Postgres `char_length` uses (an emoji is 1). */
+export function noteLength(text: string): number {
+  return [...text].length;
 }
 
 function isScore(value: number | null): value is number {
@@ -43,12 +48,10 @@ function isScore(value: number | null): value is number {
 }
 
 export function noteError(raw: string): string | undefined {
-  const length = cleanNote(raw).length;
-  if (length < NOTE_MIN) {
-    return `Tasting note must be at least ${NOTE_MIN} characters.`;
-  }
+  const length = noteLength(cleanNote(raw));
+  if (length < NOTE_MIN) return `Write at least ${NOTE_MIN} characters.`;
   if (length > NOTE_MAX) {
-    return `Tasting note must be ${NOTE_MAX} characters or fewer.`;
+    return `Keep it to ${NOTE_MAX} characters or fewer.`;
   }
   return undefined;
 }

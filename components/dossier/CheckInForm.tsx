@@ -5,6 +5,7 @@ import {
   NOTE_MAX,
   NOTE_MIN,
   noteError,
+  noteLength,
   validateCheckIn,
   type CheckInDraft,
   type CheckInErrors,
@@ -29,6 +30,11 @@ const EMPTY_DRAFT: CheckInDraft = {
 };
 
 const GENERIC_ERROR = "Your check-in was not saved. Please try again.";
+const FIELD_ERRORS = "Check the highlighted fields.";
+
+function assignLocation(location: string) {
+  window.location.assign(location);
+}
 
 type Phase = "editing" | "submitting" | "stamped" | "saved";
 
@@ -50,6 +56,8 @@ export function CheckInForm({
   cafeName,
   tone,
   onSubmitReview,
+  onCreated,
+  onRedirect = assignLocation,
 }: CheckInFormProps) {
   const id = useId();
   const noteId = `${id}-note`;
@@ -99,9 +107,26 @@ export function CheckInForm({
     inFlight.current = true;
     setPhase("submitting");
     try {
-      // RED stub: CreateReviewResult handling lands in the feat: commit.
-      await onSubmitReview(result.input);
-      setAlert(GENERIC_ERROR);
+      const response = await onSubmitReview(result.input);
+      switch (response.status) {
+        case 201:
+          setPhase(response.firstStamp ? "stamped" : "saved");
+          onCreated?.(response);
+          return;
+        case 302:
+          // Signed out since the drawer opened; sign-in returns to this café.
+          onRedirect(response.location);
+          break;
+        case 400: {
+          // cafeId has no input of its own, so it joins the form-level alert.
+          const { cafeId: cafeError, ...fieldErrors } = response.fieldErrors;
+          setErrors(fieldErrors);
+          setAlert(response.formError ?? cafeError ?? FIELD_ERRORS);
+          break;
+        }
+        default:
+          setAlert(response.formError);
+      }
     } catch {
       setAlert(GENERIC_ERROR);
     } finally {
@@ -135,7 +160,7 @@ export function CheckInForm({
     );
   }
 
-  const noteLength = draft.note.length;
+  const length = noteLength(draft.note);
 
   return (
     <form
@@ -210,10 +235,10 @@ export function CheckInForm({
             id={counterId}
             data-testid="note-counter"
             className={`shrink-0 font-mono text-[11px] ${
-              noteLength > NOTE_MAX ? "font-bold text-burg" : "text-muted"
+              length > NOTE_MAX ? "font-bold text-burg" : "text-muted"
             }`}
           >
-            {noteLength}/{NOTE_MAX}
+            {length}/{NOTE_MAX}
           </span>
         </div>
       </div>

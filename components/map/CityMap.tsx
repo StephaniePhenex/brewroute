@@ -13,6 +13,7 @@ import {
 import { STORE_SKINS } from "@/components/storefront";
 import { TagFilterBar } from "@/components/map/TagFilterBar";
 import { initialMapView } from "@/components/map/mapView";
+import { setPinStamped, usePinIcon } from "@/components/map/pinIcon";
 import type { CityMapPin, CityMapProps } from "@/components/map/types";
 import { skinIndex } from "@/lib/exploreUtils";
 
@@ -25,30 +26,6 @@ const TILE_URL = `https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png
 }`;
 const ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
-
-const OCTAGON =
-  "polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%)";
-
-// Static per café so Leaflet never swaps the focused DOM node; highlight is a
-// data attribute toggled on the existing element (see CafePin).
-function pinIcon(fill: string, stamped: boolean): L.DivIcon {
-  const lockedFilter = stamped ? "" : "filter:grayscale(0.95);";
-  const badge = stamped
-    ? `<span style="position:absolute;top:-2px;right:-2px;width:10px;height:10px;border-radius:9999px;background:#9EB09E;border:1px solid #3B2621;color:#3B2621;font:700 7px/8px sans-serif;text-align:center">✓</span>`
-    : "";
-  return L.divIcon({
-    className: "group",
-    iconSize: [22, 22],
-    iconAnchor: [11, 11],
-    html: `<span style="position:relative;display:grid;place-items:center;width:22px;height:22px">
-      <span class="opacity-0 transition-opacity duration-200 group-data-[highlighted=true]:opacity-100" style="position:absolute;inset:0;clip-path:${OCTAGON};background:#D4A84F"></span>
-      <span style="position:relative;display:grid;place-items:center;width:15px;height:15px;clip-path:${OCTAGON};background:#3B2621">
-        <span style="width:11px;height:11px;clip-path:${OCTAGON};background:${fill};${lockedFilter}"></span>
-      </span>
-      ${badge}
-    </span>`,
-  });
-}
 
 interface CafePinProps {
   pin: CityMapPin;
@@ -63,8 +40,8 @@ function CafePin({ pin, highlighted, onHover, onSelect }: CafePinProps) {
   const handlers = useRef({ onHover, onSelect });
   handlers.current = { onHover, onSelect };
 
-  const fill = stamped ? STORE_SKINS[skinIndex(index)].wall : "#EAE7E1";
-  const icon = useMemo(() => pinIcon(fill, stamped), [fill, stamped]);
+  // Stable per café; stamping is applied in place below (AC 5.4).
+  const icon = usePinIcon(STORE_SKINS[skinIndex(index)].wall, stamped);
   const label = `${cafe.name}, ${stamped ? "stamped" : "not stamped"}`;
 
   // Leaflet 1.9 gives keyboard-enabled marker icons tabindex=0 and role=button
@@ -89,6 +66,10 @@ function CafePin({ pin, highlighted, onHover, onSelect }: CafePinProps) {
       el.removeEventListener("keydown", keydown);
     };
   }, [cafe.id, icon, label]);
+
+  useEffect(() => {
+    setPinStamped(markerRef.current?.getElement(), stamped);
+  }, [stamped, icon]);
 
   useEffect(() => {
     markerRef.current

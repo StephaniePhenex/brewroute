@@ -97,4 +97,17 @@ describe("usePinIcon", () => {
     const html = String(result.current.options.html);
     expect(root(mount(html))).toHaveAttribute("data-stamped", "true");
   });
+
+  it("rebuilds only when the skin colour changes (stop reordered), keeping the current stamp", () => {
+    const { result, rerender } = renderHook(
+      ({ color, stamped }) => usePinIcon(color, stamped),
+      { initialProps: { color: ROSE, stamped: false } }
+    );
+    const first = result.current;
+    rerender({ color: "#9EB09E", stamped: true });
+    expect(result.current).not.toBe(first);
+    const host = mount(String(result.current.options.html));
+    expect(fill(host).style.getPropertyValue("--pin-stamped")).toBe("#9EB09E");
+    expect(root(host)).toHaveAttribute("data-stamped", "true");
+  });
 });

@@ -114,4 +114,39 @@ describe("useSupabaseClient", () => {
     expect(result.current).toBe(first);
     expect(createClient).toHaveBeenCalledOnce();
   });
+
+  it("keeps the client when Clerk returns a new object for the same session id", async () => {
+    const staleGetToken = vi.fn(async () => "old-token");
+    useSession.mockReturnValue({
+      session: { id: "sess_1", getToken: staleGetToken },
+    });
+    const { result, rerender } = renderHook(() => useSupabaseClient());
+    const first = result.current;
+
+    const freshGetToken = vi.fn(async () => "new-token");
+    useSession.mockReturnValue({
+      session: { id: "sess_1", getToken: freshGetToken },
+    });
+    rerender();
+
+    expect(result.current).toBe(first);
+    expect(createClient).toHaveBeenCalledOnce();
+    await expect(lastOptions().accessToken()).resolves.toBe("new-token");
+    expect(staleGetToken).not.toHaveBeenCalled();
+  });
+
+  it("builds a new client when the session id changes", async () => {
+    useSession.mockReturnValue({
+      session: { id: "sess_1", getToken: vi.fn(async () => "a") },
+    });
+    const { result, rerender } = renderHook(() => useSupabaseClient());
+    const first = result.current;
+
+    useSession.mockReturnValue({ session: null });
+    rerender();
+
+    expect(result.current).not.toBe(first);
+    expect(createClient).toHaveBeenCalledTimes(2);
+    await expect(lastOptions().accessToken()).resolves.toBeNull();
+  });
 });

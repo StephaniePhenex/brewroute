@@ -2,7 +2,7 @@
 
 import { useSession } from "@clerk/nextjs";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import type { Database } from "./database.types";
 import { supabaseAnonKey, supabaseUrl } from "./env";
 
@@ -19,12 +19,21 @@ export function createBrowserSupabaseClient(
   });
 }
 
-// One client per Clerk session; the token is fetched (and refreshed by
-// Clerk) on every request.
+// One client per Clerk session id; the token is fetched (and refreshed by
+// Clerk) on every request. Clerk hands out a new session object on token
+// refreshes, so the latest one is read through a ref instead of rebuilding
+// the client.
 export function useSupabaseClient(): BrowserSupabaseClient {
   const { session } = useSession();
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const sessionId = session?.id;
   return useMemo(
-    () => createBrowserSupabaseClient(async () => session?.getToken() ?? null),
-    [session]
+    () =>
+      createBrowserSupabaseClient(
+        async () => (await sessionRef.current?.getToken()) ?? null
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuild only when the session id changes
+    [sessionId]
   );
 }

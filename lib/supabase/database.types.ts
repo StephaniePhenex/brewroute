@@ -220,6 +220,14 @@ export type Database = {
     };
     Functions: {
       activate_season: { Args: { p_season_id: string }; Returns: undefined };
+      ensure_current_user: {
+        Args: { p_display_name?: string };
+        Returns: {
+          display_name: string;
+          id: string;
+          role: Database["public"]["Enums"]["app_role"];
+        }[];
+      };
     };
     Enums: {
       app_role: "USER" | "ADMIN";

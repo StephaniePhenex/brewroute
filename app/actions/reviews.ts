@@ -21,12 +21,18 @@ import {
   type CreateReviewResult,
 } from "@/lib/reviews/createReview";
 import { createSupabaseReviewStore } from "@/lib/reviews/supabaseReviewStore";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import {
+  createServerSupabaseClient,
+  type ServerSupabaseClient,
+} from "@/lib/supabase/server";
 
 export async function createReviewAction(
   input: unknown
 ): Promise<CreateReviewResult> {
-  const supabase = createServerSupabaseClient();
+  // Created on first use: createReview builds the store only after the
+  // sign-in check and validation, and getSession runs after the store.
+  let client: ServerSupabaseClient | undefined;
+  const supabase = () => (client ??= createServerSupabaseClient());
 
   const result = await createReview(input, {
     isSignedIn: async () => (await auth()).userId !== null,
@@ -35,9 +41,9 @@ export async function createReviewAction(
         getClerkUserId: async () => (await auth()).userId,
         getDisplayName: async () =>
           displayNameFromClerkUser(await currentUser()),
-        ensureUser: supabaseEnsureUser(supabase),
+        ensureUser: (name) => supabaseEnsureUser(supabase())(name),
       }),
-    getStore: () => createSupabaseReviewStore(supabase),
+    getStore: () => createSupabaseReviewStore(supabase()),
   });
 
   if (result.status === 201) revalidatePath("/");

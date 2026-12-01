@@ -102,15 +102,19 @@ export async function createReview(
   input: unknown,
   deps: CreateReviewDeps
 ): Promise<CreateReviewResult> {
-  const store = deps.getStore(); // RED: built before the sign-in check
   if (!(await deps.isSignedIn())) return signInRedirect(returnPathFor(input));
 
   const parsed = parseReviewInput(input);
   if (!parsed.ok) return { status: 400, fieldErrors: parsed.fieldErrors };
   const data = parsed.data;
 
-  let step = "createReview.session";
+  // Supabase is only touched from here on, so a signed-out or invalid
+  // request never needs it configured, and a construction failure is a 500.
+  let step = "createReview.store";
   try {
+    const store = deps.getStore();
+
+    step = "createReview.session";
     const session = await deps.getSession();
     if (!session) return signInRedirect(returnPathFor(input));
 

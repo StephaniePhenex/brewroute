@@ -13,7 +13,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "db:types": "supabase gen types typescript --schema public > lib/supabase/database.types.ts && prettier --write lib/supabase/database.types.ts"
+    "db:types": "node scripts/db-types.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.10.10",

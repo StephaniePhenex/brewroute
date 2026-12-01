@@ -2,7 +2,7 @@
 
 import { useSession } from "@clerk/nextjs";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import type { Database } from "./database.types";
 import { supabaseAnonKey, supabaseUrl } from "./env";
 
@@ -26,7 +26,9 @@ export function createBrowserSupabaseClient(
 export function useSupabaseClient(): BrowserSupabaseClient {
   const { session } = useSession();
   const sessionRef = useRef(session);
-  sessionRef.current = session;
+  useLayoutEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
   const sessionId = session?.id;
   return useMemo(
     () =>

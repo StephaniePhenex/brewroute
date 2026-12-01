@@ -33,13 +33,60 @@ export type SubmitReview = (input: CheckInInput) => Promise<CheckInResult>;
 export type CheckInValidation =
   { ok: true; input: CheckInInput } | { ok: false; errors: CheckInErrors };
 
-export function cleanNote(_raw: string): string {
-  throw new Error("Not implemented");
+const SCORE_FIELDS: readonly ScoreField[] = [
+  "coffeeQuality",
+  "ambiance",
+  "workspaceFriendliness",
+];
+
+/** Same cleaning the server applies: strip `<` / `>`, then trim. */
+export function cleanNote(raw: string): string {
+  return raw.replace(/[<>]/g, "").trim();
+}
+
+function isScore(value: number | null): value is number {
+  return value !== null && Number.isInteger(value) && value >= 1 && value <= 5;
+}
+
+export function noteError(raw: string): string | undefined {
+  const length = cleanNote(raw).length;
+  if (length < NOTE_MIN) {
+    return `Tasting note must be at least ${NOTE_MIN} characters.`;
+  }
+  if (length > NOTE_MAX) {
+    return `Tasting note must be ${NOTE_MAX} characters or fewer.`;
+  }
+  return undefined;
 }
 
 export function validateCheckIn(
-  _cafeId: string,
-  _draft: CheckInDraft
+  cafeId: string,
+  draft: CheckInDraft
 ): CheckInValidation {
-  throw new Error("Not implemented");
+  const errors: CheckInErrors = {};
+  for (const field of SCORE_FIELDS) {
+    if (!isScore(draft[field])) errors[field] = "Pick a score from 1 to 5.";
+  }
+  const note = noteError(draft.note);
+  if (note) errors.note = note;
+
+  const { coffeeQuality, ambiance, workspaceFriendliness } = draft;
+  if (
+    note ||
+    !isScore(coffeeQuality) ||
+    !isScore(ambiance) ||
+    !isScore(workspaceFriendliness)
+  ) {
+    return { ok: false, errors };
+  }
+  return {
+    ok: true,
+    input: {
+      cafeId,
+      coffeeQuality,
+      ambiance,
+      workspaceFriendliness,
+      note: cleanNote(draft.note),
+    },
+  };
 }

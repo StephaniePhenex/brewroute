@@ -8,17 +8,9 @@ import { DatabaseError } from "@/lib/reviews/createReview";
 import type { Database, Json } from "@/lib/supabase/database.types";
 import type { Cafe, ExploreData, Review, Season } from "@/lib/types/explore";
 
-/** Season plus the raffle fields AC 5.6 needs (until `Season` has them). */
-export interface LiveSeason extends Season {
-  /** ISO timestamp once the raffle is finalized, else null. */
-  raffleDrawnAt: string | null;
-  /** Winning users.id values in draw order; empty until drawn. */
-  winners: string[];
-}
-
-export interface LiveExploreData extends ExploreData {
-  season: LiveSeason;
-}
+/** `Season` now carries the AC 5.6 raffle fields itself. */
+export type LiveSeason = Season;
+export type LiveExploreData = ExploreData;
 
 type Client = Pick<SupabaseClient<Database>, "from">;
 

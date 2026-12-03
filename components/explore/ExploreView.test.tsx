@@ -16,6 +16,15 @@ import {
 vi.mock("@/app/actions/reviews", () => ({ createReviewAction: vi.fn() }));
 const submitMock = vi.mocked(createReviewAction);
 
+// Sign-out goes through Clerk's client SDK, then refreshes the server session.
+const clerk = vi.hoisted(() => ({ signOut: vi.fn(), refresh: vi.fn() }));
+vi.mock("@clerk/nextjs", () => ({
+  useClerk: () => ({ signOut: clerk.signOut }),
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: clerk.refresh }),
+}));
+
 // Leaflet cannot render in jsdom. Swap the client map for a stub that honours
 // the same CityMapProps contract: the real TagFilterBar plus one button per pin.
 vi.mock("@/components/map/CityMapClient", async () => {
@@ -62,6 +71,8 @@ const scrollSpy = vi.fn();
 
 beforeEach(() => {
   scrollSpy.mockClear();
+  clerk.signOut.mockReset().mockResolvedValue(undefined);
+  clerk.refresh.mockReset();
   Element.prototype.scrollIntoView = scrollSpy;
 });
 
@@ -546,5 +557,153 @@ describe("Issue #7 — drawer check-in wired to createReview", () => {
     expect(bar).toHaveAttribute("aria-valuenow", "4");
     expect(bar.firstElementChild).toHaveStyle({ width: "100%" });
     expect(bar.firstElementChild).toHaveClass("bg-sage");
+  });
+
+  it("updates the raffle status pill on a first check-in (AC 5.3 / 5.6)", async () => {
+    submitMock.mockResolvedValue(created("cafe-rosehip", true));
+    renderWithMin(5);
+    expect(screen.getByTestId("raffle-status")).toHaveTextContent(
+      "Visit 2 more cafés to enter the draw"
+    );
+
+    const dialog = await checkInAt("cafe-rosehip", "Rosehip Espresso Bar");
+    await within(dialog).findByTestId("stamp-unlock");
+
+    expect(screen.getByTestId("raffle-status")).toHaveTextContent(
+      "Visit 1 more café to enter the draw"
+    );
+  });
+
+  it("unlocks raffle entry in the pill when the check-in reaches min_checkins (AC 5.6)", async () => {
+    submitMock.mockResolvedValue(created("cafe-rosehip", true));
+    renderWithMin(4);
+
+    const dialog = await checkInAt("cafe-rosehip", "Rosehip Espresso Bar");
+    await within(dialog).findByTestId("stamp-unlock");
+
+    expect(screen.getByTestId("raffle-status")).toHaveTextContent(
+      "Raffle entry unlocked"
+    );
+  });
+});
+
+describe("AC 5.6 — raffle status pill in the season header", () => {
+  const pill = () => screen.getByTestId("raffle-status");
+  const drawnSeason = (winners: string[]) => ({
+    ...MOCK_EXPLORE_DATA,
+    season: {
+      ...MOCK_EXPLORE_DATA.season,
+      raffleDrawnAt: "2026-12-20T03:00:00Z",
+      winners,
+    },
+  });
+
+  it("reads Raffle entry unlocked for an eligible explorer", () => {
+    renderSignedIn();
+    expect(pill()).toHaveTextContent("Raffle entry unlocked");
+  });
+
+  it("asks signed-out visitors to visit every café", () => {
+    render(<ExploreView data={MOCK_EXPLORE_DATA} session={null} />);
+    expect(pill()).toHaveTextContent("Visit 3 more cafés to enter the draw");
+  });
+
+  it("shows the draw date once the raffle is drawn", () => {
+    render(
+      <ExploreView data={drawnSeason(["u-other"])} session={MOCK_EXPLORER} />
+    );
+    expect(pill()).toHaveTextContent("Raffle drawn Dec 19, 2026");
+  });
+
+  it("congratulates a winner", () => {
+    render(
+      <ExploreView
+        data={drawnSeason([MOCK_EXPLORER.userId])}
+        session={MOCK_EXPLORER}
+      />
+    );
+    expect(pill()).toHaveTextContent("You won this season's raffle");
+  });
+});
+
+describe("AC 6.5 — sign-out", () => {
+  const signOutButton = () => screen.getByRole("button", { name: "Sign out" });
+
+  it("signs out through Clerk and reverts every view to SIGNED OUT grayscale", async () => {
+    const user = userEvent.setup();
+    renderSignedIn();
+    expect(screen.getByText("2/6 STAMPS")).toBeInTheDocument();
+
+    await user.click(signOutButton());
+
+    expect(clerk.signOut).toHaveBeenCalledTimes(1);
+    expect(clerk.refresh).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("SIGNED OUT")).toBeInTheDocument();
+    for (const id of LIVE_IDS) {
+      expect(storefront(id)).toHaveAccessibleName(/not stamped$/);
+      expect(pin(id)).toHaveAttribute("data-stamped", "false");
+      expect(
+        within(card(id)!).getByText("Unstamped — click to check in")
+      ).toBeInTheDocument();
+    }
+    expect(screen.getByTestId("raffle-status")).toHaveTextContent(
+      "Visit 3 more cafés to enter the draw"
+    );
+    expect(
+      screen.queryByRole("button", { name: "Sign out" })
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href",
+      signInLocation("/")
+    );
+  });
+
+  it("drops the drawer's check-in form after sign-out", async () => {
+    const user = userEvent.setup();
+    render(
+      <ExploreView
+        data={MOCK_EXPLORE_DATA}
+        session={MOCK_EXPLORER}
+        initialCafeId="cafe-rosehip"
+      />
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Rosehip Espresso Bar",
+    });
+    expect(within(dialog).getByLabelText("Tasting note")).toBeInTheDocument();
+
+    await user.click(signOutButton());
+
+    expect(
+      await within(dialog).findByRole("link", { name: /sign in with google/i })
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByLabelText("Tasting note")
+    ).not.toBeInTheDocument();
+  });
+
+  it("stays signed in and reports the failure when Clerk rejects", async () => {
+    clerk.signOut.mockRejectedValue(new Error("network down"));
+    const user = userEvent.setup();
+    renderSignedIn();
+
+    await user.click(signOutButton());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't sign out. Try again."
+    );
+    expect(screen.getByText("2/6 STAMPS")).toBeInTheDocument();
+    expect(clerk.refresh).not.toHaveBeenCalled();
+  });
+
+  it("offers a Sign in link instead of Sign out when signed out", () => {
+    render(<ExploreView data={MOCK_EXPLORE_DATA} session={null} />);
+    expect(
+      screen.queryByRole("button", { name: "Sign out" })
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href",
+      signInLocation("/")
+    );
   });
 });

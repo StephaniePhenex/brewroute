@@ -7,6 +7,7 @@ import type {
   ExplorerSession,
   RaffleProgress,
   Review,
+  Season,
 } from "@/lib/types/explore";
 
 type MapsTarget = Pick<Cafe, "name" | "latitude" | "longitude">;
@@ -99,6 +100,15 @@ export function raffleProgress(unique: number, min: number): RaffleProgress {
     percent: Math.min(100, Math.round((unique / min) * 100)),
     complete: unique >= min,
   };
+}
+
+/** AC 5.6 raffle status sentence for the season header pill. */
+export function raffleStatus(
+  _season: Pick<Season, "minCheckins" | "raffleDrawnAt" | "winners">,
+  _uniqueCafes: number,
+  _session: ExplorerSession | null
+): string {
+  throw new Error("raffleStatus is not implemented yet");
 }
 
 /** Mean of each review's 3-criterion mean; `null` (never `NaN`) when empty. */

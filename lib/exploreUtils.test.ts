@@ -10,6 +10,7 @@ import {
   matchesAllTags,
   raffleCafeIds,
   raffleProgress,
+  raffleStatus,
   skinIndex,
   stampCounter,
   stampedCafeIds,
@@ -203,6 +204,56 @@ describe("AC 4.4 — raffle progress bar", () => {
     const p = raffleProgress(0, 0);
     expect(p.percent).toBe(100);
     expect(p.complete).toBe(true);
+  });
+});
+
+describe("AC 5.6 — raffle status pill", () => {
+  const open = { minCheckins: 3, raffleDrawnAt: null, winners: [] };
+  // 03:00 UTC on Dec 20 is still Dec 19 in Vancouver.
+  const drawn = {
+    minCheckins: 3,
+    raffleDrawnAt: "2026-12-20T03:00:00Z",
+    winners: ["u-other", MOCK_EXPLORER.userId],
+  };
+
+  it("counts down the cafés still needed, signed out from zero", () => {
+    expect(raffleStatus(open, 0, null)).toBe(
+      "Visit 3 more cafés to enter the draw"
+    );
+    expect(raffleStatus(open, 1, MOCK_EXPLORER)).toBe(
+      "Visit 2 more cafés to enter the draw"
+    );
+  });
+
+  it("uses the singular when one café is left", () => {
+    expect(raffleStatus(open, 2, MOCK_EXPLORER)).toBe(
+      "Visit 1 more café to enter the draw"
+    );
+  });
+
+  it("unlocks raffle entry at or above min_checkins", () => {
+    expect(raffleStatus(open, 3, MOCK_EXPLORER)).toBe("Raffle entry unlocked");
+    expect(raffleStatus(open, 5, MOCK_EXPLORER)).toBe("Raffle entry unlocked");
+  });
+
+  it("shows the Vancouver draw date once drawn, for non-winners and signed-out visitors", () => {
+    const other = { ...MOCK_EXPLORER, userId: "u-nobody" };
+    expect(raffleStatus(drawn, 3, other)).toBe("Raffle drawn Dec 19, 2026");
+    expect(raffleStatus(drawn, 0, other)).toBe("Raffle drawn Dec 19, 2026");
+    expect(raffleStatus(drawn, 0, null)).toBe("Raffle drawn Dec 19, 2026");
+  });
+
+  it("tells a winner they won, ahead of the draw date", () => {
+    expect(raffleStatus(drawn, 3, MOCK_EXPLORER)).toBe(
+      "You won this season's raffle"
+    );
+  });
+
+  it("ignores a winners list without a draw timestamp", () => {
+    const stray = { ...open, winners: [MOCK_EXPLORER.userId] };
+    expect(raffleStatus(stray, 1, MOCK_EXPLORER)).toBe(
+      "Visit 2 more cafés to enter the draw"
+    );
   });
 });
 

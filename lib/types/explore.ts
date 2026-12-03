@@ -10,6 +10,10 @@ export interface Season {
   status: SeasonStatus;
   minCheckins: number;
   winnerCount: number;
+  /** ISO timestamp (UTC) once the raffle is finalized, else `null`. */
+  raffleDrawnAt: string | null;
+  /** Winning users.id values in draw order; empty until drawn. */
+  winners: string[];
 }
 
 export interface Cafe {

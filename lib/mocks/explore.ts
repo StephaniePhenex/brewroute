@@ -22,6 +22,8 @@ export const MOCK_SEASON: Season = {
   status: "ACTIVE",
   minCheckins: 3,
   winnerCount: 2,
+  raffleDrawnAt: null,
+  winners: [],
 };
 
 const SEASON = MOCK_SEASON.id;

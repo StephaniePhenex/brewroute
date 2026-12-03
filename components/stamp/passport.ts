@@ -1,4 +1,16 @@
 // Pure model for the Coffee Passport stamp book (Issue #8, AC 6.1 / 6.3).
+// Rebuilt from the current review list, so a delete recomputes stamps and
+// raffle eligibility without another query.
+import {
+  averageRating,
+  liveCafes,
+  raffleCafeIds,
+  raffleProgress,
+  raffleStatus,
+  stampCounter,
+  stampedCafeIds,
+  stopLabel,
+} from "@/lib/exploreUtils";
 import type {
   Cafe,
   ExplorerSession,
@@ -36,12 +48,47 @@ export interface Passport {
   status: string;
 }
 
+const byNewest = (a: Review, b: Review): number =>
+  Date.parse(b.createdAt) - Date.parse(a.createdAt);
+
 export function buildPassport(
   season: Season,
   cafes: readonly Cafe[],
   reviews: readonly Review[],
   session: ExplorerSession | null
 ): Passport {
-  void [season, cafes, reviews, session];
-  throw new Error("buildPassport: not implemented");
+  const live = liveCafes(cafes.filter((c) => c.seasonId === season.id));
+  const seasonReviews = reviews.filter((r) => r.seasonId === season.id);
+  const stampedIds = stampedCafeIds(
+    seasonReviews,
+    session,
+    season.id,
+    new Set(live.map((c) => c.id))
+  );
+
+  const stamps = live.map((cafe, index): PassportStamp => {
+    const cafeReviews = seasonReviews.filter((r) => r.cafeId === cafe.id);
+    const own = session
+      ? cafeReviews.filter((r) => r.userId === session.userId).sort(byNewest)
+      : [];
+    return {
+      cafe,
+      index,
+      stop: stopLabel(index),
+      stamped: stampedIds.has(cafe.id),
+      rating: averageRating(cafeReviews),
+      latestNote: own[0]?.note ?? null,
+      ownRating: averageRating(own),
+      stampedAt: own.at(-1)?.createdAt ?? null,
+    };
+  });
+
+  const raffleCount = raffleCafeIds(seasonReviews, session, season.id).size;
+  return {
+    stamps,
+    stampedCount: stampedIds.size,
+    counter: stampCounter(session, stampedIds.size, live.length),
+    progress: raffleProgress(raffleCount, season.minCheckins),
+    status: raffleStatus(season, raffleCount, session),
+  };
 }

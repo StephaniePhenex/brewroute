@@ -1,5 +1,7 @@
 "use client";
 
+import { useClerk } from "@clerk/nextjs";
+import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { createReviewAction } from "@/app/actions/reviews";
 import type { CreatedReview } from "@/components/dossier/checkIn";
@@ -18,6 +20,7 @@ import {
   matchesAllTags,
   raffleCafeIds,
   raffleProgress,
+  raffleStatus,
   stampCounter,
   stampedCafeIds,
   stopLabel,
@@ -40,10 +43,21 @@ export interface ExploreViewProps {
 
 export function ExploreView({
   data,
-  session,
+  session: serverSession,
   routeOverlay,
   initialCafeId,
 }: ExploreViewProps) {
+  const { signOut } = useClerk();
+  const router = useRouter();
+  // AC 6.5: after Clerk signs out, treat that user as gone right away instead
+  // of waiting for router.refresh() to bring back a null server session.
+  const [signedOutUserId, setSignedOutUserId] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const session =
+    serverSession && serverSession.userId !== signedOutUserId
+      ? serverSession
+      : null;
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   // Unknown or retired ids match no live stop, so no drawer opens.
@@ -119,6 +133,21 @@ export function ExploreView({
     setOpenId(cafeId);
   }, []);
 
+  const handleSignOut = useCallback(async () => {
+    if (!serverSession) return;
+    setSigningOut(true);
+    setSignOutError(null);
+    try {
+      await signOut();
+      setSignedOutUserId(serverSession.userId);
+      router.refresh();
+    } catch {
+      setSignOutError("Couldn't sign out. Try again.");
+    } finally {
+      setSigningOut(false);
+    }
+  }, [router, serverSession, signOut]);
+
   const closeDrawer = useCallback(() => setOpenId(null), []);
   const addReview = useCallback(
     ({ review }: CreatedReview) => setNewReviews((r) => [...r, review]),
@@ -130,6 +159,9 @@ export function ExploreView({
       <Masthead
         active="EXPLORE"
         counter={stampCounter(session, stampedIds.size, live.length)}
+        onSignOut={session ? handleSignOut : undefined}
+        signingOut={signingOut}
+        signOutError={signOutError}
       />
       <Streetscape
         stops={stops}
@@ -140,7 +172,11 @@ export function ExploreView({
       <PavementStrip />
 
       <main className="flex-1 bg-paper px-6 pb-20 pt-10 md:px-12">
-        <SeasonHeader season={data.season} progress={progress} />
+        <SeasonHeader
+          season={data.season}
+          progress={progress}
+          raffleStatus={raffleStatus(data.season, raffleCount, session)}
+        />
 
         <div className="mt-8 grid gap-[28px] lg:grid-cols-[45fr_55fr]">
           <div className="h-[420px] lg:sticky lg:top-6 lg:h-[min(640px,calc(100vh-3rem))]">

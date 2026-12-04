@@ -69,31 +69,39 @@ export async function getStampData(client: Client): Promise<StampData> {
     winners: winnerIds(s.winners),
   }));
 
-  const cafes: Cafe[] = (cafesResult.data ?? []).map((c) => ({
-    id: c.id,
-    seasonId: c.season_id,
-    name: c.name,
-    address: c.address,
-    // numeric can arrive as a string.
-    latitude: Number(c.latitude),
-    longitude: Number(c.longitude),
-    tags: c.tags,
-    sortOrder: c.sort_order,
-    deletedAt: c.deleted_at,
-  }));
+  // RLS shows admins DRAFT-season cafés and reviews too; keep only rows whose
+  // season the query above returned.
+  const published = new Set(seasons.map((s) => s.id));
 
-  const reviews: Review[] = (reviewsResult.data ?? []).map((r) => ({
-    id: r.id,
-    userId: r.user_id,
-    cafeId: r.cafe_id,
-    seasonId: r.season_id,
-    coffeeQuality: r.coffee_quality,
-    ambiance: r.ambiance,
-    workspaceFriendliness: r.workspace_friendliness,
-    note: r.note,
-    createdAt: r.created_at,
-    authorName: r.users?.display_name ?? "Explorer",
-  }));
+  const cafes: Cafe[] = (cafesResult.data ?? [])
+    .filter((c) => published.has(c.season_id))
+    .map((c) => ({
+      id: c.id,
+      seasonId: c.season_id,
+      name: c.name,
+      address: c.address,
+      // numeric can arrive as a string.
+      latitude: Number(c.latitude),
+      longitude: Number(c.longitude),
+      tags: c.tags,
+      sortOrder: c.sort_order,
+      deletedAt: c.deleted_at,
+    }));
+
+  const reviews: Review[] = (reviewsResult.data ?? [])
+    .filter((r) => published.has(r.season_id))
+    .map((r) => ({
+      id: r.id,
+      userId: r.user_id,
+      cafeId: r.cafe_id,
+      seasonId: r.season_id,
+      coffeeQuality: r.coffee_quality,
+      ambiance: r.ambiance,
+      workspaceFriendliness: r.workspace_friendliness,
+      note: r.note,
+      createdAt: r.created_at,
+      authorName: r.users?.display_name ?? "Explorer",
+    }));
 
   return {
     seasons,

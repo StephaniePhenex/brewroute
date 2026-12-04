@@ -216,7 +216,7 @@ Merge Issue 7, then Issue 8, then Issue 9, then Issue 10 to `main`. Issue 11 and
 - **Milestone:** Sprint 2
 - **Owner:** Partner B
 - **Branch:** `feat/issue-8-review-archive`
-- **Owns:** `app/stamp/**`, `components/archive/**`, `lib/queries/reviews.ts`
+- **Owns:** `app/stamp/**`, `components/archive/**`, `components/stamp/**` (passport stamp book), `lib/queries/reviews.ts`, `lib/mocks/stamp.ts` (test fixture)
 - **Does not edit:** `app/actions/reviews.ts` create path (call `deleteReview` added in this issue's own `app/stamp/actions.ts` if the check-in file must stay untouched), `app/admin/**`, `app/concierge/**`
 - **Acceptance criteria:**
   - AC 6.1 — passport stamp book above the archive; one Season `<select>` (`All seasons` plus each season and status); live `N results`.

@@ -3,9 +3,15 @@ import type { RaffleProgress, Season } from "@/lib/types/explore";
 export interface SeasonHeaderProps {
   season: Season;
   progress: RaffleProgress;
+  /** AC 5.6 sentence from `raffleStatus`. */
+  raffleStatus: string;
 }
 
-export function SeasonHeader({ season, progress }: SeasonHeaderProps) {
+export function SeasonHeader({
+  season,
+  progress,
+  raffleStatus,
+}: SeasonHeaderProps) {
   return (
     <div className="flex flex-col gap-4">
       <div>
@@ -36,6 +42,17 @@ export function SeasonHeader({ season, progress }: SeasonHeaderProps) {
         </div>
         <p className="font-label text-sm font-semibold text-ink">
           {progress.value} / {progress.max} cafés visited to unlock raffle entry
+        </p>
+        <p
+          data-testid="raffle-status"
+          aria-live="polite"
+          className={`self-start rounded-full border-2 border-ink px-3 py-1 font-label text-xs font-bold tracking-[0.12em] text-ink ${
+            progress.complete || season.raffleDrawnAt !== null
+              ? "bg-mustard"
+              : "bg-paper"
+          }`}
+        >
+          {raffleStatus}
         </p>
       </div>
     </div>

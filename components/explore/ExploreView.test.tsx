@@ -3,7 +3,27 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ExploreView } from "@/components/explore/ExploreView";
 import type { CityMapProps } from "@/components/map/types";
-import { MOCK_EXPLORE_DATA, MOCK_EXPLORER } from "@/lib/mocks/explore";
+import { createReviewAction } from "@/app/actions/reviews";
+import type { CreatedReview } from "@/components/dossier/checkIn";
+import { signInLocation } from "@/lib/auth/rbac";
+import {
+  MOCK_EXPLORE_DATA,
+  MOCK_EXPLORER,
+  MOCK_SEASON,
+} from "@/lib/mocks/explore";
+
+// The real action needs Clerk and Supabase; the drawer only sees its result.
+vi.mock("@/app/actions/reviews", () => ({ createReviewAction: vi.fn() }));
+const submitMock = vi.mocked(createReviewAction);
+
+// Sign-out goes through Clerk's client SDK, then refreshes the server session.
+const clerk = vi.hoisted(() => ({ signOut: vi.fn(), refresh: vi.fn() }));
+vi.mock("@clerk/nextjs", () => ({
+  useClerk: () => ({ signOut: clerk.signOut }),
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: clerk.refresh }),
+}));
 
 // Leaflet cannot render in jsdom. Swap the client map for a stub that honours
 // the same CityMapProps contract: the real TagFilterBar plus one button per pin.
@@ -51,6 +71,8 @@ const scrollSpy = vi.fn();
 
 beforeEach(() => {
   scrollSpy.mockClear();
+  clerk.signOut.mockReset().mockResolvedValue(undefined);
+  clerk.refresh.mockReset();
   Element.prototype.scrollIntoView = scrollSpy;
 });
 
@@ -255,13 +277,13 @@ describe("AC 4.8 — Café Dossier drawer", () => {
     }
   });
 
-  it("is read-only this sprint and closes on Escape", async () => {
+  it("closes on Escape", async () => {
     const user = userEvent.setup();
     renderSignedIn();
     await user.click(card("cafe-rosehip")!);
-    const dialog = screen.getByRole("dialog", { name: "Rosehip Espresso Bar" });
-    expect(dialog.querySelector("form")).toBeNull();
-    expect(within(dialog).queryByRole("textbox")).toBeNull();
+    expect(
+      screen.getByRole("dialog", { name: "Rosehip Espresso Bar" })
+    ).toBeInTheDocument();
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -274,11 +296,14 @@ describe("AC 4.8 — Café Dossier drawer", () => {
     await user.click(trigger);
     const dialog = screen.getByRole("dialog", { name: "Paper Lantern Coffee" });
     const close = within(dialog).getByRole("button", { name: "Close dossier" });
-    const apple = within(dialog).getByRole("link", { name: /apple maps/i });
+    // The check-in form (Issue #7) is now the drawer's last section.
+    const submit = within(dialog).getByRole("button", {
+      name: "Stamp this café",
+    });
 
     expect(close).toHaveFocus();
     await user.tab({ shift: true });
-    expect(apple).toHaveFocus();
+    expect(submit).toHaveFocus();
     await user.tab();
     expect(close).toHaveFocus();
 
@@ -313,6 +338,372 @@ describe("AC 7.5 handoff — concierge route overlay", () => {
     expect(storefront("cafe-rosehip")).toHaveAttribute(
       "data-highlighted",
       "false"
+    );
+  });
+});
+
+describe("Issue #7 — drawer check-in wired to createReview", () => {
+  const NOTE = "Velvety cortado and a slow jazz record on.";
+
+  function created(cafeId: string, firstStamp: boolean): CreatedReview {
+    return {
+      status: 201,
+      firstStamp,
+      uniqueCafes: 4,
+      review: {
+        id: `review-new-${cafeId}`,
+        userId: MOCK_EXPLORER.userId,
+        cafeId,
+        seasonId: MOCK_SEASON.id,
+        coffeeQuality: 5,
+        ambiance: 5,
+        workspaceFriendliness: 5,
+        note: NOTE,
+        createdAt: "2026-12-01T20:00:00.000Z",
+        authorName: MOCK_EXPLORER.displayName,
+      },
+    };
+  }
+
+  async function checkIn(
+    user: ReturnType<typeof userEvent.setup>,
+    dialog: HTMLElement
+  ) {
+    const d = within(dialog);
+    for (const name of [
+      "Coffee quality",
+      "Ambiance",
+      "Workspace friendliness",
+    ]) {
+      await user.click(
+        within(d.getByRole("radiogroup", { name })).getByRole("radio", {
+          name: "5",
+        })
+      );
+    }
+    await user.type(d.getByLabelText("Tasting note"), NOTE);
+    await user.click(d.getByRole("button", { name: "Stamp this café" }));
+  }
+
+  beforeEach(() => {
+    submitMock.mockReset();
+  });
+
+  it("stamps the café across storefront, pin, card, and counter on a first check-in (AC 5.3 / 5.4)", async () => {
+    submitMock.mockResolvedValue(created("cafe-rosehip", true));
+    const user = userEvent.setup();
+    renderSignedIn();
+    await user.click(card("cafe-rosehip")!);
+    const dialog = screen.getByRole("dialog", {
+      name: "Rosehip Espresso Bar",
+    });
+    await checkIn(user, dialog);
+
+    expect(submitMock).toHaveBeenCalledWith(
+      expect.objectContaining({ cafeId: "cafe-rosehip", note: NOTE })
+    );
+    expect(await within(dialog).findByTestId("stamp-unlock")).toBeVisible();
+    expect(screen.getByText("3/6 STAMPS")).toBeInTheDocument();
+    expect(storefront("cafe-rosehip")).toHaveAccessibleName(
+      "Stop 02, Rosehip Espresso Bar, stamped"
+    );
+    expect(pin("cafe-rosehip")).toHaveAttribute("data-stamped", "true");
+    expect(within(card("cafe-rosehip")!).getByText("✓ STAMPED")).toBeVisible();
+    // The drawer header and community notes pick up the new review too.
+    expect(within(dialog).getByText(/STOP 02 · STAMPED/)).toBeInTheDocument();
+    expect(within(dialog).getByText(`“${NOTE}”`)).toBeInTheDocument();
+  });
+
+  it("saves a repeat review without adding a stamp (AC 5.5)", async () => {
+    submitMock.mockResolvedValue(created("cafe-paper-lantern", false));
+    const user = userEvent.setup();
+    renderSignedIn();
+    await user.click(card("cafe-paper-lantern")!);
+    const dialog = screen.getByRole("dialog", {
+      name: "Paper Lantern Coffee",
+    });
+    await checkIn(user, dialog);
+
+    expect(await within(dialog).findByRole("status")).toHaveTextContent(
+      /already stamped/
+    );
+    expect(screen.getByText("2/6 STAMPS")).toBeInTheDocument();
+  });
+
+  it("leaves every view unstamped when createReview rejects the check-in", async () => {
+    submitMock.mockResolvedValue({
+      status: 400,
+      fieldErrors: {},
+      formError: "This café isn't open for check-ins this season.",
+    });
+    const user = userEvent.setup();
+    renderSignedIn();
+    await user.click(card("cafe-rosehip")!);
+    const dialog = screen.getByRole("dialog", {
+      name: "Rosehip Espresso Bar",
+    });
+    await checkIn(user, dialog);
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "This café isn't open for check-ins this season."
+    );
+    expect(screen.getByText("2/6 STAMPS")).toBeInTheDocument();
+    expect(pin("cafe-rosehip")).toHaveAttribute("data-stamped", "false");
+  });
+
+  it("shows signed-out visitors a Google sign-in link back to the café (AC 5.1)", async () => {
+    const user = userEvent.setup();
+    render(<ExploreView data={MOCK_EXPLORE_DATA} session={null} />);
+    await user.click(card("cafe-rosehip")!);
+    const dialog = screen.getByRole("dialog", {
+      name: "Rosehip Espresso Bar",
+    });
+
+    expect(
+      within(dialog).getByRole("link", { name: /sign in with google/i })
+    ).toHaveAttribute("href", signInLocation("/?cafe=cafe-rosehip"));
+    expect(
+      within(dialog).queryByLabelText("Tasting note")
+    ).not.toBeInTheDocument();
+  });
+
+  it("reopens the café's drawer after sign-in via ?cafe= (AC 5.1)", () => {
+    render(
+      <ExploreView
+        data={MOCK_EXPLORE_DATA}
+        session={MOCK_EXPLORER}
+        initialCafeId="cafe-fern-filter"
+      />
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Fern & Filter" })
+    ).toBeInTheDocument();
+  });
+
+  it("ignores an unknown or retired ?cafe= id", () => {
+    render(
+      <ExploreView
+        data={MOCK_EXPLORE_DATA}
+        session={MOCK_EXPLORER}
+        initialCafeId="cafe-marigold"
+      />
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  // The default fixture is already at 3 / 3, so raise the bar to watch it move.
+  function renderWithMin(minCheckins: number) {
+    render(
+      <ExploreView
+        data={{
+          ...MOCK_EXPLORE_DATA,
+          season: { ...MOCK_EXPLORE_DATA.season, minCheckins },
+        }}
+        session={MOCK_EXPLORER}
+      />
+    );
+    return screen.getByRole("progressbar", { name: /raffle/i });
+  }
+
+  async function checkInAt(cafeId: string, name: string) {
+    const user = userEvent.setup();
+    await user.click(card(cafeId)!);
+    await checkIn(user, screen.getByRole("dialog", { name }));
+    return screen.getByRole("dialog", { name });
+  }
+
+  it("advances the raffle progress bar on a first check-in (AC 5.3)", async () => {
+    submitMock.mockResolvedValue(created("cafe-rosehip", true));
+    const bar = renderWithMin(5);
+    expect(bar).toHaveAttribute("aria-valuenow", "3");
+
+    const dialog = await checkInAt("cafe-rosehip", "Rosehip Espresso Bar");
+    await within(dialog).findByTestId("stamp-unlock");
+
+    expect(bar).toHaveAttribute("aria-valuenow", "4");
+    expect(bar).toHaveAttribute("aria-valuemax", "5");
+    expect(bar.firstElementChild).toHaveStyle({ width: "80%" });
+    expect(bar.firstElementChild).toHaveClass("bg-mustard");
+    expect(
+      screen.getByText("4 / 5 cafés visited to unlock raffle entry")
+    ).toBeInTheDocument();
+  });
+
+  it("leaves the progress bar alone on a repeat review (AC 5.5)", async () => {
+    submitMock.mockResolvedValue(created("cafe-paper-lantern", false));
+    const bar = renderWithMin(5);
+
+    const dialog = await checkInAt(
+      "cafe-paper-lantern",
+      "Paper Lantern Coffee"
+    );
+    await within(dialog).findByRole("status");
+
+    expect(bar).toHaveAttribute("aria-valuenow", "3");
+    expect(bar.firstElementChild).toHaveStyle({ width: "60%" });
+    expect(
+      screen.getByText("3 / 5 cafés visited to unlock raffle entry")
+    ).toBeInTheDocument();
+  });
+
+  it("turns the bar sage when the check-in reaches min_checkins", async () => {
+    submitMock.mockResolvedValue(created("cafe-rosehip", true));
+    const bar = renderWithMin(4);
+    expect(bar.firstElementChild).toHaveClass("bg-mustard");
+
+    const dialog = await checkInAt("cafe-rosehip", "Rosehip Espresso Bar");
+    await within(dialog).findByTestId("stamp-unlock");
+
+    expect(bar).toHaveAttribute("aria-valuenow", "4");
+    expect(bar.firstElementChild).toHaveStyle({ width: "100%" });
+    expect(bar.firstElementChild).toHaveClass("bg-sage");
+  });
+
+  it("updates the raffle status pill on a first check-in (AC 5.3 / 5.6)", async () => {
+    submitMock.mockResolvedValue(created("cafe-rosehip", true));
+    renderWithMin(5);
+    expect(screen.getByTestId("raffle-status")).toHaveTextContent(
+      "Visit 2 more cafés to enter the draw"
+    );
+
+    const dialog = await checkInAt("cafe-rosehip", "Rosehip Espresso Bar");
+    await within(dialog).findByTestId("stamp-unlock");
+
+    expect(screen.getByTestId("raffle-status")).toHaveTextContent(
+      "Visit 1 more café to enter the draw"
+    );
+  });
+
+  it("unlocks raffle entry in the pill when the check-in reaches min_checkins (AC 5.6)", async () => {
+    submitMock.mockResolvedValue(created("cafe-rosehip", true));
+    renderWithMin(4);
+
+    const dialog = await checkInAt("cafe-rosehip", "Rosehip Espresso Bar");
+    await within(dialog).findByTestId("stamp-unlock");
+
+    expect(screen.getByTestId("raffle-status")).toHaveTextContent(
+      "Raffle entry unlocked"
+    );
+  });
+});
+
+describe("AC 5.6 — raffle status pill in the season header", () => {
+  const pill = () => screen.getByTestId("raffle-status");
+  const drawnSeason = (winners: string[]) => ({
+    ...MOCK_EXPLORE_DATA,
+    season: {
+      ...MOCK_EXPLORE_DATA.season,
+      raffleDrawnAt: "2026-12-20T03:00:00Z",
+      winners,
+    },
+  });
+
+  it("reads Raffle entry unlocked for an eligible explorer", () => {
+    renderSignedIn();
+    expect(pill()).toHaveTextContent("Raffle entry unlocked");
+  });
+
+  it("asks signed-out visitors to visit every café", () => {
+    render(<ExploreView data={MOCK_EXPLORE_DATA} session={null} />);
+    expect(pill()).toHaveTextContent("Visit 3 more cafés to enter the draw");
+  });
+
+  it("shows the draw date once the raffle is drawn", () => {
+    render(
+      <ExploreView data={drawnSeason(["u-other"])} session={MOCK_EXPLORER} />
+    );
+    expect(pill()).toHaveTextContent("Raffle drawn Dec 19, 2026");
+  });
+
+  it("congratulates a winner", () => {
+    render(
+      <ExploreView
+        data={drawnSeason([MOCK_EXPLORER.userId])}
+        session={MOCK_EXPLORER}
+      />
+    );
+    expect(pill()).toHaveTextContent("You won this season's raffle");
+  });
+});
+
+describe("AC 6.5 — sign-out", () => {
+  const signOutButton = () => screen.getByRole("button", { name: "Sign out" });
+
+  it("signs out through Clerk and reverts every view to SIGNED OUT grayscale", async () => {
+    const user = userEvent.setup();
+    renderSignedIn();
+    expect(screen.getByText("2/6 STAMPS")).toBeInTheDocument();
+
+    await user.click(signOutButton());
+
+    expect(clerk.signOut).toHaveBeenCalledTimes(1);
+    expect(clerk.refresh).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("SIGNED OUT")).toBeInTheDocument();
+    for (const id of LIVE_IDS) {
+      expect(storefront(id)).toHaveAccessibleName(/not stamped$/);
+      expect(pin(id)).toHaveAttribute("data-stamped", "false");
+      expect(
+        within(card(id)!).getByText("Unstamped — click to check in")
+      ).toBeInTheDocument();
+    }
+    expect(screen.getByTestId("raffle-status")).toHaveTextContent(
+      "Visit 3 more cafés to enter the draw"
+    );
+    expect(
+      screen.queryByRole("button", { name: "Sign out" })
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href",
+      signInLocation("/")
+    );
+  });
+
+  it("drops the drawer's check-in form after sign-out", async () => {
+    const user = userEvent.setup();
+    render(
+      <ExploreView
+        data={MOCK_EXPLORE_DATA}
+        session={MOCK_EXPLORER}
+        initialCafeId="cafe-rosehip"
+      />
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Rosehip Espresso Bar",
+    });
+    expect(within(dialog).getByLabelText("Tasting note")).toBeInTheDocument();
+
+    await user.click(signOutButton());
+
+    expect(
+      await within(dialog).findByRole("link", { name: /sign in with google/i })
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByLabelText("Tasting note")
+    ).not.toBeInTheDocument();
+  });
+
+  it("stays signed in and reports the failure when Clerk rejects", async () => {
+    clerk.signOut.mockRejectedValue(new Error("network down"));
+    const user = userEvent.setup();
+    renderSignedIn();
+
+    await user.click(signOutButton());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't sign out. Try again."
+    );
+    expect(screen.getByText("2/6 STAMPS")).toBeInTheDocument();
+    expect(clerk.refresh).not.toHaveBeenCalled();
+  });
+
+  it("offers a Sign in link instead of Sign out when signed out", () => {
+    render(<ExploreView data={MOCK_EXPLORE_DATA} session={null} />);
+    expect(
+      screen.queryByRole("button", { name: "Sign out" })
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href",
+      signInLocation("/")
     );
   });
 });

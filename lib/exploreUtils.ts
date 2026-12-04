@@ -7,6 +7,7 @@ import type {
   ExplorerSession,
   RaffleProgress,
   Review,
+  Season,
 } from "@/lib/types/explore";
 
 type MapsTarget = Pick<Cafe, "name" | "latitude" | "longitude">;
@@ -99,6 +100,33 @@ export function raffleProgress(unique: number, min: number): RaffleProgress {
     percent: Math.min(100, Math.round((unique / min) * 100)),
     complete: unique >= min,
   };
+}
+
+// Raffle dates are stored in UTC and shown in Vancouver time.
+const raffleDateFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Vancouver",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
+/**
+ * AC 5.6 raffle status sentence for the season header pill. Precedence is
+ * won → drawn → unlocked → N more; signed-out visitors count from zero.
+ */
+export function raffleStatus(
+  season: Pick<Season, "minCheckins" | "raffleDrawnAt" | "winners">,
+  uniqueCafes: number,
+  session: ExplorerSession | null
+): string {
+  if (season.raffleDrawnAt !== null) {
+    if (session && season.winners.includes(session.userId))
+      return "You won this season's raffle";
+    return `Raffle drawn ${raffleDateFormat.format(new Date(season.raffleDrawnAt))}`;
+  }
+  const left = season.minCheckins - (session ? uniqueCafes : 0);
+  if (left <= 0) return "Raffle entry unlocked";
+  return `Visit ${left} more ${left === 1 ? "café" : "cafés"} to enter the draw`;
 }
 
 /** Mean of each review's 3-criterion mean; `null` (never `NaN`) when empty. */

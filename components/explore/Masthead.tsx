@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { signInLocation } from "@/lib/auth/rbac";
 
 const TABS = [
   { label: "EXPLORE", href: "/" },
@@ -34,9 +35,19 @@ export interface MastheadProps {
   active: Tab;
   /** `"X/Y STAMPS"` or `"SIGNED OUT"`. */
   counter: string;
+  /** Present while signed in: shows Sign out (AC 6.5); otherwise Sign in. */
+  onSignOut?: () => void;
+  signingOut?: boolean;
+  signOutError?: string | null;
 }
 
-export function Masthead({ active, counter }: MastheadProps) {
+export function Masthead({
+  active,
+  counter,
+  onSignOut,
+  signingOut = false,
+  signOutError = null,
+}: MastheadProps) {
   return (
     <header className="relative flex min-h-[150px] flex-col items-center justify-center gap-3 bg-pink px-6 py-6 md:px-12">
       <div className="flex items-center gap-3">
@@ -69,9 +80,36 @@ export function Masthead({ active, counter }: MastheadProps) {
         </ul>
       </nav>
 
-      <p className="font-label text-base font-bold tracking-[0.12em] text-burg md:absolute md:right-12 md:top-6">
-        {counter}
-      </p>
+      <div className="flex flex-col items-center gap-2 md:absolute md:right-12 md:top-6 md:items-end">
+        <p className="font-label text-base font-bold tracking-[0.12em] text-burg">
+          {counter}
+        </p>
+        {onSignOut ? (
+          <button
+            type="button"
+            onClick={onSignOut}
+            disabled={signingOut}
+            className="awa-btn bg-paper px-3 py-1 font-label text-xs font-semibold tracking-[0.12em] text-burg"
+          >
+            Sign out
+          </button>
+        ) : (
+          <Link
+            href={signInLocation("/")}
+            className="awa-btn bg-paper px-3 py-1 font-label text-xs font-semibold tracking-[0.12em] text-burg"
+          >
+            Sign in
+          </Link>
+        )}
+        {signOutError && (
+          <p
+            role="alert"
+            className="font-label text-xs font-semibold text-burg"
+          >
+            {signOutError}
+          </p>
+        )}
+      </div>
     </header>
   );
 }

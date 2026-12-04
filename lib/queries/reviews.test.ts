@@ -196,6 +196,39 @@ describe("getStampData (Issue #8)", () => {
     ]);
   });
 
+  it("drops DRAFT-season cafés and reviews that RLS shows an admin (AC 6.1)", async () => {
+    // The seasons query already excludes DRAFT, but an admin's cafes and
+    // reviews reads still return rows from a DRAFT season.
+    const DRAFT = "33333333-4444-4555-8666-777777777777";
+    const DRAFT_CAFE = "44444444-5555-4666-8777-888888888888";
+    const { client } = stampClient({
+      cafes: {
+        data: [
+          ...CAFE_ROWS,
+          { ...CAFE_ROWS[0], id: DRAFT_CAFE, season_id: DRAFT, sort_order: 0 },
+        ],
+        error: null,
+      },
+      reviews: {
+        data: [
+          {
+            ...REVIEW_ROWS[1],
+            id: "r-draft",
+            cafe_id: DRAFT_CAFE,
+            season_id: DRAFT,
+            created_at: "2026-11-30T18:00:00+00:00",
+          },
+          ...REVIEW_ROWS,
+        ],
+        error: null,
+      },
+    });
+    const data = await getStampData(client);
+
+    expect(data.cafes.map((c) => c.id)).toEqual([CAFE_A, RETIRED]);
+    expect(data.reviews.map((r) => r.id)).toEqual(["r-1", "r-2"]);
+  });
+
   it.each(["seasons", "cafes", "reviews"])(
     "throws a DatabaseError with the code when %s fails",
     async (table) => {

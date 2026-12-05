@@ -3,7 +3,7 @@
 // supabase/migrations/20261122000100_schema.sql (name 1–80, address 1–200,
 // lat/lng in range, at least one non-empty tag, no < or >).
 import { z } from "zod";
-import { sanitizeText } from "@/lib/validations/review";
+import { noteLength, sanitizeLabel } from "@/lib/validations/review";
 
 export type CafeField = "name" | "address" | "latitude" | "longitude" | "tags";
 export type CafeFieldErrors = Partial<Record<CafeField, string>>;
@@ -31,11 +31,14 @@ function coordinate(label: string, limit: number) {
 }
 
 function requiredText(missing: string, max: number, tooLong: string) {
-  return z
-    .string({ error: missing })
-    .transform(sanitizeText)
-    .refine((text) => text.length >= 1, { error: missing })
-    .refine((text) => text.length <= max, { error: tooLong });
+  return (
+    z
+      .string({ error: missing })
+      .transform(sanitizeLabel)
+      // Code points, like Postgres char_length in the cafes CHECKs.
+      .refine((text) => noteLength(text) >= 1, { error: missing })
+      .refine((text) => noteLength(text) <= max, { error: tooLong })
+  );
 }
 
 const cafeInputSchema = z.object({
@@ -54,13 +57,13 @@ const cafeInputSchema = z.object({
   tags: z
     .array(z.string(), { error: "Select at least one tag." })
     .transform((tags) => [
-      ...new Set(tags.map(sanitizeText).filter((tag) => tag.length > 0)),
+      ...new Set(tags.map(sanitizeLabel).filter((tag) => tag.length > 0)),
     ])
     .refine((tags) => tags.length >= 1, { error: "Select at least one tag." })
     .refine((tags) => tags.length <= CAFE_TAGS_MAX, {
       error: `Use ${CAFE_TAGS_MAX} tags or fewer.`,
     })
-    .refine((tags) => tags.every((tag) => tag.length <= CAFE_TAG_MAX), {
+    .refine((tags) => tags.every((tag) => noteLength(tag) <= CAFE_TAG_MAX), {
       error: `Keep each tag to ${CAFE_TAG_MAX} characters or fewer.`,
     }),
 });

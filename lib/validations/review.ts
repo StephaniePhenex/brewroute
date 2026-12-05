@@ -37,6 +37,19 @@ export function sanitizeText(text: string): string {
   return text.replace(/[<>\u0000]/g, "").trim();
 }
 
+/**
+ * sanitizeText for short labels (season names and themes, café names,
+ * addresses and tags, Issue #9): line breaks and tabs become spaces, and
+ * other control, zero-width and bidi-override characters are removed, as
+ * ensure_current_user does for display names. Measure the result with
+ * noteLength (code points).
+ */
+export function sanitizeLabel(text: string): string {
+  return sanitizeText(
+    text.replace(/[\t\n\v\f\r]/g, " ").replace(/[\p{Cc}​-‏‪-‮⁠-⁩﻿]/gu, "")
+  );
+}
+
 const SCORE_ERROR = "Pick a score from 1 to 5.";
 
 const score = z

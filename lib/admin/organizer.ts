@@ -299,6 +299,12 @@ export function createOrganizerActions(deps: OrganizerDeps): OrganizerActions {
       step = "updateCafe.read";
       const existing = await store.getCafe(cafeId);
       if (!existing) return missing(ORGANIZER_MESSAGES.cafeMissing);
+      if (existing.deletedAt === null) {
+        // Live but not updated: RLS skipped the write (e.g. the caller lost
+        // ADMIN mid-request). Don't report success or "retired".
+        log("updateCafe.update", "skipped");
+        return forbidden();
+      }
       return {
         status: 400,
         fieldErrors: {},
@@ -331,9 +337,15 @@ export function createOrganizerActions(deps: OrganizerDeps): OrganizerActions {
 
       step = `${action}.read`;
       const existing = await store.getCafe(cafeId);
-      return existing
-        ? { status: 200, cafe: existing }
-        : missing(ORGANIZER_MESSAGES.cafeMissing);
+      if (!existing) return missing(ORGANIZER_MESSAGES.cafeMissing);
+      // Idempotent only if it is already in the requested state; otherwise
+      // RLS skipped the write (e.g. ADMIN revoked mid-request).
+      const wantRetired = action === "softDeleteCafe";
+      if ((existing.deletedAt !== null) === wantRetired) {
+        return { status: 200, cafe: existing };
+      }
+      log(`${action}.update`, "skipped");
+      return forbidden();
     } catch (error) {
       return fail(error, step, ORGANIZER_MESSAGES.cafeMissing);
     }

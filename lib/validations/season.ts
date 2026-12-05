@@ -3,7 +3,7 @@
 // supabase/migrations/20261122000100_schema.sql, so a season that passes here
 // is never rejected by Postgres.
 import { z } from "zod";
-import { sanitizeText } from "@/lib/validations/review";
+import { noteLength, sanitizeLabel } from "@/lib/validations/review";
 
 export type SeasonField = "name" | "theme" | "minCheckins" | "winnerCount";
 export type SeasonFieldErrors = Partial<Record<SeasonField, string>>;
@@ -40,18 +40,19 @@ function count(label: string) {
 const seasonInputSchema = z.object({
   name: z
     .string({ error: "Name the season." })
-    .transform(sanitizeText)
-    .refine((name) => name.length >= SEASON_NAME_MIN, {
+    .transform(sanitizeLabel)
+    // Code points, like Postgres char_length in seasons_name_check.
+    .refine((name) => noteLength(name) >= SEASON_NAME_MIN, {
       error: `Use at least ${SEASON_NAME_MIN} characters.`,
     })
-    .refine((name) => name.length <= SEASON_NAME_MAX, {
+    .refine((name) => noteLength(name) <= SEASON_NAME_MAX, {
       error: `Keep it to ${SEASON_NAME_MAX} characters or fewer.`,
     }),
   theme: z
     .string({ error: "The theme must be text." })
     .default("")
-    .transform(sanitizeText)
-    .refine((theme) => theme.length <= SEASON_THEME_MAX, {
+    .transform(sanitizeLabel)
+    .refine((theme) => noteLength(theme) <= SEASON_THEME_MAX, {
       error: `Keep the theme to ${SEASON_THEME_MAX} characters or fewer.`,
     }),
   minCheckins: count("Min check-ins"),

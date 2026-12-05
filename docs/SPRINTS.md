@@ -228,7 +228,7 @@ Merge Issue 7, then Issue 8, then Issue 9, then Issue 10 to `main`. Issue 11 and
 ### Issue 9 — Organizer season and cafe tools (**Strict TDD**)
 
 - **Milestone:** Sprint 2
-- **Owner:** Partner A owns `lib/validations/season.ts`, `lib/validations/cafe.ts`, `app/admin/actions/seasons.ts`, `app/admin/actions/cafes.ts`, and tests. Partner B owns `app/admin/layout.tsx`, `app/admin/page.tsx`, `app/admin/cafes/**`, and `components/admin/**`.
+- **Owner:** Partner A owns `lib/validations/season.ts`, `lib/validations/cafe.ts`, `app/admin/actions/seasons.ts`, `app/admin/actions/cafes.ts`, and tests. Partner B owns `app/admin/layout.tsx`, `app/admin/page.tsx`, `app/admin/cafes/**`, `components/admin/**`, and `lib/queries/admin.ts` (organizer reads: all seasons incl. `DRAFT`, a season's cafés incl. retired).
 - **Branch:** `feat/issue-9-organizer-admin`
 - **Does not edit:** `app/admin/raffle/**`, `lib/raffleEngine.ts`, `app/concierge/**`, `app/stamp/**`
 - **Acceptance criteria:**

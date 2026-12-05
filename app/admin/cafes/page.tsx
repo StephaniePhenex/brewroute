@@ -1,4 +1,12 @@
+import {
+  createCafe,
+  restoreCafe,
+  softDeleteCafe,
+  updateCafe,
+} from "@/app/admin/actions/cafes";
+import { createSeason, setActiveSeason } from "@/app/admin/actions/seasons";
 import { CafesAdmin } from "@/components/admin/CafesAdmin";
+import type { AdminActions } from "@/components/admin/contracts";
 import {
   getAdminSeasons,
   getSeasonCafes,
@@ -8,6 +16,17 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 // Role comes from users.role per request, so nothing here is prerendered.
 export const dynamic = "force-dynamic";
+
+// Server Action references serialize to the client component; each one
+// re-checks the session and users.role on the server (AC 1.1).
+const ORGANIZER_ACTIONS: AdminActions = {
+  createSeason,
+  setActiveSeason,
+  createCafe,
+  updateCafe,
+  softDeleteCafe,
+  restoreCafe,
+};
 
 interface CafesPageProps {
   searchParams: Promise<{ season?: string | string[] }>;
@@ -31,6 +50,7 @@ export default async function AdminCafesPage({ searchParams }: CafesPageProps) {
       seasons={seasons}
       managedSeasonId={managedId}
       cafes={cafes}
+      actions={ORGANIZER_ACTIONS}
     />
   );
 }

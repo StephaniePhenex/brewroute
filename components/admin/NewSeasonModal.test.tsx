@@ -29,7 +29,7 @@ const field = (label: RegExp) => screen.getByLabelText(label);
 
 async function fill(user: UserEvent) {
   await user.type(field(/season name/i), "Winter Cocoa Walk");
-  await user.type(field(/theme/i), "Warm mugs");
+  await user.type(field(/^theme/i), "Warm mugs");
   await user.clear(field(/min check-ins/i));
   await user.type(field(/min check-ins/i), "4");
   await user.clear(field(/winners/i));
@@ -49,7 +49,7 @@ describe("NewSeasonModal (AC 1.2)", () => {
     const dialog = screen.getByRole("dialog", { name: /new seasonal theme/i });
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(field(/season name/i)).toBeInTheDocument();
-    expect(field(/theme/i)).toBeInTheDocument();
+    expect(field(/^theme/i)).toBeInTheDocument();
     expect(field(/min check-ins/i)).toBeInTheDocument();
     expect(field(/winners/i)).toBeInTheDocument();
   });
@@ -79,7 +79,7 @@ describe("NewSeasonModal (AC 1.2)", () => {
 
     await open(user);
     expect(field(/season name/i)).toHaveValue("");
-    expect(field(/theme/i)).toHaveValue("");
+    expect(field(/^theme/i)).toHaveValue("");
     expect(onCreate).not.toHaveBeenCalled();
   });
 

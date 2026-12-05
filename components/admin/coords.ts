@@ -11,26 +11,38 @@ export interface Coords {
   longitude: number;
 }
 
+const LIMIT: Record<CoordAxis, number> = { latitude: 90, longitude: 180 };
+
 /** Rounds to 4 decimal places, never returning `-0`. */
 export function roundCoord(value: number): number {
-  void value;
-  throw new Error("roundCoord: not implemented");
+  const rounded = Number(value.toFixed(COORD_DECIMALS));
+  return rounded === 0 ? 0 : rounded;
+}
+
+/** Wraps any longitude into [-180, 180], keeping +180 itself. */
+function wrapLongitude(lng: number): number {
+  if (lng >= -180 && lng <= 180) return lng;
+  return ((((lng + 180) % 360) + 360) % 360) - 180;
 }
 
 /** A Leaflet click (`{ lat, lng }`) as in-range, 4-decimal form values. */
 export function clickToCoords(latlng: { lat: number; lng: number }): Coords {
-  void latlng;
-  throw new Error("clickToCoords: not implemented");
+  return {
+    latitude: roundCoord(Math.min(90, Math.max(-90, latlng.lat))),
+    longitude: roundCoord(wrapLongitude(latlng.lng)),
+  };
 }
 
 /** Form display: always 4 decimals, e.g. `"49.2800"`. */
 export function formatCoord(value: number): string {
-  void value;
-  throw new Error("formatCoord: not implemented");
+  return roundCoord(value).toFixed(COORD_DECIMALS);
 }
 
 /** A typed coordinate, or null when it isn't a number in range. */
 export function parseCoord(text: string, axis: CoordAxis): number | null {
-  void [text, axis];
-  throw new Error("parseCoord: not implemented");
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || Math.abs(value) > LIMIT[axis]) return null;
+  return value;
 }

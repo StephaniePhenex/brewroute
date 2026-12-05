@@ -100,7 +100,7 @@ describe("getAdminSeasons", () => {
     ]);
   });
 
-  it("maps rows to AdminSeason, keeping only string winner ids", async () => {
+  it("maps rows to AdminSeason and ignores a malformed winners value", async () => {
     const { client } = fakeClient({
       seasons: { data: SEASON_ROWS, error: null },
     });
@@ -130,8 +130,24 @@ describe("getAdminSeasons", () => {
     ]);
   });
 
+  it("returns the drawn winners in draw order", async () => {
+    const winners = [
+      "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    ];
+    const { client } = fakeClient({
+      seasons: { data: [{ ...SEASON_ROWS[1], winners }], error: null },
+    });
+    expect((await getAdminSeasons(client))[0]?.winners).toEqual(winners);
+  });
+
   it("returns [] when there are no seasons", async () => {
     const { client } = fakeClient({ seasons: { data: [], error: null } });
+    expect(await getAdminSeasons(client)).toEqual([]);
+  });
+
+  it("treats a null result as no seasons", async () => {
+    const { client } = fakeClient({ seasons: { data: null, error: null } });
     expect(await getAdminSeasons(client)).toEqual([]);
   });
 
@@ -189,6 +205,11 @@ describe("getSeasonCafes", () => {
         deletedAt: "2026-10-30T18:00:00+00:00",
       },
     ]);
+  });
+
+  it("treats a null result as no cafés", async () => {
+    const { client } = fakeClient({ cafes: { data: null, error: null } });
+    expect(await getSeasonCafes(client, SEASON_ID)).toEqual([]);
   });
 
   it("throws a DatabaseError carrying the code", async () => {

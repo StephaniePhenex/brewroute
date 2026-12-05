@@ -75,6 +75,25 @@ describe("OrganizerPreviewDrawer (AC 2.10)", () => {
     expect(screen.getByRole("dialog")).not.toHaveTextContent("NaN");
   });
 
+  it("focuses ✕ on open and keeps Tab inside the drawer", async () => {
+    const { user } = renderDrawer();
+    const close = screen.getByRole("button", { name: /close/i });
+    const apple = screen.getByRole("link", { name: /apple maps/i });
+    expect(close).toHaveFocus();
+
+    await user.tab({ shift: true });
+    expect(apple).toHaveFocus();
+    await user.tab();
+    expect(close).toHaveFocus();
+  });
+
+  it("closes from the scrim", async () => {
+    const { user, onClose } = renderDrawer();
+    const scrim = screen.getByRole("dialog").previousElementSibling!;
+    await user.click(scrim);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("closes from ✕ and Escape", async () => {
     const { user, onClose } = renderDrawer();
     await user.click(screen.getByRole("button", { name: /close/i }));

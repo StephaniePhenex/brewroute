@@ -7,23 +7,16 @@ import type { AdminActions } from "@/components/admin/contracts";
 export const ACTIONS_PENDING_MESSAGE =
   "Organizer actions aren't connected yet.";
 
+const pending = async () => ({
+  status: 500 as const,
+  formError: ACTIONS_PENDING_MESSAGE,
+});
+
 export const PENDING_ADMIN_ACTIONS: AdminActions = {
-  createSeason: async () => {
-    throw new Error("PENDING_ADMIN_ACTIONS: not implemented");
-  },
-  setActiveSeason: async () => {
-    throw new Error("PENDING_ADMIN_ACTIONS: not implemented");
-  },
-  createCafe: async () => {
-    throw new Error("PENDING_ADMIN_ACTIONS: not implemented");
-  },
-  updateCafe: async () => {
-    throw new Error("PENDING_ADMIN_ACTIONS: not implemented");
-  },
-  softDeleteCafe: async () => {
-    throw new Error("PENDING_ADMIN_ACTIONS: not implemented");
-  },
-  restoreCafe: async () => {
-    throw new Error("PENDING_ADMIN_ACTIONS: not implemented");
-  },
+  createSeason: pending,
+  setActiveSeason: pending,
+  createCafe: pending,
+  updateCafe: pending,
+  softDeleteCafe: pending,
+  restoreCafe: pending,
 };

@@ -13,7 +13,21 @@ const mocks = vi.hoisted(() => ({
   getAdminSeasons: vi.fn(),
   getSeasonCafes: vi.fn(),
   viewProps: vi.fn(),
+  seasonActions: {
+    createSeason: vi.fn(),
+    setActiveSeason: vi.fn(),
+  },
+  cafeActions: {
+    createCafe: vi.fn(),
+    updateCafe: vi.fn(),
+    softDeleteCafe: vi.fn(),
+    restoreCafe: vi.fn(),
+  },
 }));
+
+// Partner A's Server Actions (Issue #9); only their identity matters here.
+vi.mock("@/app/admin/actions/seasons", () => mocks.seasonActions);
+vi.mock("@/app/admin/actions/cafes", () => mocks.cafeActions);
 
 vi.mock("@/lib/supabase/server", () => ({
   createServerSupabaseClient: vi.fn(() => mocks.client),
@@ -87,7 +101,14 @@ describe("/admin/cafes page (AC 1.5, 2.1)", () => {
     expect(mocks.getSeasonCafes).not.toHaveBeenCalled();
   });
 
-  it("leaves actions to CafesAdmin's default until Partner A's land", async () => {
-    expect((await renderPage()).actions).toBeUndefined();
+  it("passes the real organizer Server Actions instead of the pending default (Issue #9)", async () => {
+    const actions = (await renderPage()).actions;
+    expect(actions).toBeDefined();
+    expect(actions!.createSeason).toBe(mocks.seasonActions.createSeason);
+    expect(actions!.setActiveSeason).toBe(mocks.seasonActions.setActiveSeason);
+    expect(actions!.createCafe).toBe(mocks.cafeActions.createCafe);
+    expect(actions!.updateCafe).toBe(mocks.cafeActions.updateCafe);
+    expect(actions!.softDeleteCafe).toBe(mocks.cafeActions.softDeleteCafe);
+    expect(actions!.restoreCafe).toBe(mocks.cafeActions.restoreCafe);
   });
 });

@@ -8,6 +8,7 @@ import {
   getSeasonalCafes,
   MAX_KEYWORDS,
   searchCafeReviews,
+  withReviewCache,
   type RouteCafe,
 } from "./tools";
 
@@ -157,6 +158,53 @@ describe("AC 7.2 step 2 — searchCafeReviews(cafeIds, keywords)", () => {
     });
     expect(reviews).toEqual([]);
     expect(source.listReviews).not.toHaveBeenCalled();
+  });
+});
+
+describe("withReviewCache — one review query per route-planning run", () => {
+  it("lets step 2 reuse the reviews step 1 fetched for the same cafés", async () => {
+    const { source } = fakeSource();
+    const cached = withReviewCache(source);
+    const seasonal = await getSeasonalCafes(cached, {
+      seasonId: SEASON,
+      tags: DEFAULT_TERMS,
+    });
+    const { reviews } = await searchCafeReviews(cached, {
+      cafeIds: seasonal.cafes.map((c) => c.id),
+      keywords: ["jasmine"],
+    });
+    expect(source.listReviews).toHaveBeenCalledTimes(1);
+    expect(reviews.length).toBeGreaterThan(0);
+  });
+
+  it("returns the same reviews as the uncached source", async () => {
+    const { source } = fakeSource();
+    const ids = ["cafe-a", "cafe-c"];
+    expect(await withReviewCache(source).listReviews(ids)).toEqual(
+      await fakeSource().source.listReviews(ids)
+    );
+  });
+
+  it("treats the same cafés in another order as the same query", async () => {
+    const { source } = fakeSource();
+    const cached = withReviewCache(source);
+    await cached.listReviews(["cafe-a", "cafe-c"]);
+    await cached.listReviews(["cafe-c", "cafe-a"]);
+    expect(source.listReviews).toHaveBeenCalledTimes(1);
+  });
+
+  it("queries again for a different set of cafés", async () => {
+    const { source } = fakeSource();
+    const cached = withReviewCache(source);
+    await cached.listReviews(["cafe-a"]);
+    await cached.listReviews(["cafe-a", "cafe-b"]);
+    expect(source.listReviews).toHaveBeenCalledTimes(2);
+  });
+
+  it("passes live-café reads straight through", async () => {
+    const { source } = fakeSource();
+    await withReviewCache(source).listLiveCafes(SEASON);
+    expect(source.listLiveCafes).toHaveBeenCalledWith(SEASON);
   });
 });
 

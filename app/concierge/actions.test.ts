@@ -90,6 +90,13 @@ describe("planRouteAction (AC 7.1–7.4 wiring)", () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
     const deps = await depsFor();
     expect(mocks.Anthropic).toHaveBeenCalledTimes(1);
+    // A stalled narration must give up well inside the serverless limit so
+    // the deterministic route still comes back (narrative: null).
+    expect(mocks.Anthropic).toHaveBeenCalledWith({
+      apiKey: "test-key",
+      timeout: 15_000,
+      maxRetries: 1,
+    });
     expect(mocks.createClaudeNarrator).toHaveBeenCalledTimes(1);
     expect(deps.narrator).toBe(mocks.narrator);
   });

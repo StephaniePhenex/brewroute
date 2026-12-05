@@ -98,13 +98,16 @@ describe("createClaudeNarrator", () => {
     );
   });
 
-  it("returns nothing when the whole chain refuses", async () => {
-    const { client } = fakeClient({
-      stop_reason: "refusal",
-      content: [{ type: "text", text: "partial" }],
-    });
-    expect(await createClaudeNarrator(client).narrate(INPUT)).toBe("");
-  });
+  it.each(["refusal", "max_tokens", "stop_sequence", "pause_turn", null])(
+    "returns nothing when the reply stops with %s, so cut-off text is never shown",
+    async (stop_reason) => {
+      const { client } = fakeClient({
+        stop_reason,
+        content: [{ type: "text", text: "partial" }],
+      });
+      expect(await createClaudeNarrator(client).narrate(INPUT)).toBe("");
+    }
+  );
 
   it("lets API errors reach planRoute, which fails soft", async () => {
     const client: NarratorClient = {

@@ -187,6 +187,18 @@ describe("AC 7.2 — the three tools run in order with a visible step log", () =
     expect(calls[0]).toBe("listLiveCafes");
   });
 
+  it("queries reviews once per run, shared by getSeasonalCafes and searchCafeReviews", async () => {
+    const { deps: d, source, calls } = deps();
+    const result = expectOk(await planRoute({}, d));
+    expect(source.listReviews).toHaveBeenCalledTimes(1);
+    expect(calls).toEqual(["listLiveCafes", "listReviews"]);
+    expect(result.steps.map((s) => s.tool)).toEqual([
+      "getSeasonalCafes",
+      "searchCafeReviews",
+      "calculateRouteOrder",
+    ]);
+  });
+
   it("still plans a route when no tag matches (fallback to all live cafés)", async () => {
     const { deps: d } = deps();
     const result = expectOk(

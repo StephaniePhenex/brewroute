@@ -158,3 +158,40 @@ describe("isGuid", () => {
     expect(isGuid(value)).toBe(false);
   });
 });
+
+describe("parseCafeInput — Unicode (security review L1, L2)", () => {
+  it("measures text in code points, like Postgres char_length", () => {
+    expect(
+      parseCafeInput({ ...VALID, name: "☕".repeat(CAFE_NAME_MAX) }).ok
+    ).toBe(true);
+    expect(
+      parseCafeInput({ ...VALID, name: "😀".repeat(CAFE_NAME_MAX) }).ok
+    ).toBe(true);
+    expect(
+      errorsFor({ ...VALID, name: "😀".repeat(CAFE_NAME_MAX + 1) }).name
+    ).toBeDefined();
+    expect(
+      parseCafeInput({ ...VALID, tags: ["😀".repeat(CAFE_TAG_MAX)] }).ok
+    ).toBe(true);
+  });
+
+  it("strips invisible and bidi-override characters from text and tags", () => {
+    expect(
+      parseCafeInput({
+        ...VALID,
+        name: "Rose​hip",
+        address: "‮12 Water St",
+        tags: ["​quiet", "quiet﻿", "⁧jazz"],
+      })
+    ).toMatchObject({
+      ok: true,
+      data: {
+        name: "Rosehip",
+        address: "12 Water St",
+        tags: ["quiet", "jazz"],
+      },
+    });
+    expect(errorsFor({ ...VALID, name: "​​" }).name).toBeDefined();
+    expect(errorsFor({ ...VALID, tags: ["​"] }).tags).toBeDefined();
+  });
+});

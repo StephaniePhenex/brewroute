@@ -524,3 +524,29 @@ describe("logging (A09)", () => {
     spy.mockRestore();
   });
 });
+
+describe("results stay truthful when RLS silently skips a write (security review I2)", () => {
+  it("Remove answers 403 when nothing changed but the café is still live", async () => {
+    store.setDeletedAt.mockResolvedValue(null);
+    store.getCafe.mockResolvedValue(CAFE);
+    expect(await actions().softDeleteCafe(CAFE_ID)).toMatchObject({
+      status: 403,
+    });
+  });
+
+  it("Restore answers 403 when nothing changed but the café is still retired", async () => {
+    store.setDeletedAt.mockResolvedValue(null);
+    store.getCafe.mockResolvedValue(RETIRED);
+    expect(await actions().restoreCafe(CAFE_ID)).toMatchObject({
+      status: 403,
+    });
+  });
+
+  it("updateCafe answers 403 when a live café wasn't updated", async () => {
+    store.updateLiveCafe.mockResolvedValue(null);
+    store.getCafe.mockResolvedValue(CAFE);
+    expect(await actions().updateCafe(CAFE_ID, CAFE_INPUT)).toMatchObject({
+      status: 403,
+    });
+  });
+});

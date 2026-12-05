@@ -138,3 +138,31 @@ describe("defaultPublicSeed (AC 1.5)", () => {
     expect(seed.length).toBeLessThanOrEqual(64);
   });
 });
+
+describe("parseSeasonInput — Unicode (security review L1, L2)", () => {
+  it("measures the name in code points, like Postgres char_length", () => {
+    // "😀a" is 3 UTF-16 units but 2 code points: char_length rejects it.
+    expect(errorsFor({ ...VALID, name: "😀a" }).name).toBeDefined();
+    expect(parseSeasonInput({ ...VALID, name: "😀😀😀" }).ok).toBe(true);
+    expect(
+      parseSeasonInput({ ...VALID, name: "😀".repeat(SEASON_NAME_MAX) }).ok
+    ).toBe(true);
+    expect(
+      errorsFor({ ...VALID, name: "😀".repeat(SEASON_NAME_MAX + 1) }).name
+    ).toBeDefined();
+  });
+
+  it("strips control, zero-width and bidi-override characters", () => {
+    expect(
+      parseSeasonInput({
+        ...VALID,
+        name: "‮Autumn​ Crawl⁦",
+        theme: "﻿Jazz\u0007",
+      })
+    ).toMatchObject({
+      ok: true,
+      data: { name: "Autumn Crawl", theme: "Jazz" },
+    });
+    expect(errorsFor({ ...VALID, name: "​‌‍ab" }).name).toBeDefined();
+  });
+});

@@ -15,7 +15,6 @@ import type {
 } from "@/components/admin/contracts";
 import { clickToCoords, type Coords } from "@/components/admin/coords";
 import { NewSeasonModal } from "@/components/admin/NewSeasonModal";
-import { PENDING_ADMIN_ACTIONS } from "@/components/admin/pendingActions";
 import { SeasonBadge } from "@/components/admin/SeasonBadge";
 import { SeasonRows } from "@/components/admin/SeasonRows";
 import { Toast } from "@/components/admin/Toast";
@@ -29,8 +28,8 @@ export interface CafesAdminProps {
   managedSeasonId: string | null;
   /** Every café in the managed season, retired ones included. */
   cafes: Cafe[];
-  /** Defaults to PENDING_ADMIN_ACTIONS until Partner A's actions land. */
-  actions?: AdminActions;
+  /** The organizer Server Actions (app/admin/actions), injected by the page. */
+  actions: AdminActions;
 }
 
 const SECTION_LABEL =
@@ -44,7 +43,7 @@ export function CafesAdmin({
   seasons: initialSeasons,
   managedSeasonId,
   cafes: initialCafes,
-  actions = PENDING_ADMIN_ACTIONS,
+  actions,
 }: CafesAdminProps) {
   const router = useRouter();
   // Seeded from the server render; each action result is applied locally.

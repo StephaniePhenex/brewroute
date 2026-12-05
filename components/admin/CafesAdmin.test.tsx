@@ -14,7 +14,6 @@ import {
   DRAFT_SEASON,
   MANAGED_CAFES,
 } from "@/components/admin/fixtures";
-import { ACTIONS_PENDING_MESSAGE } from "@/components/admin/pendingActions";
 import type { Cafe } from "@/lib/types/explore";
 
 const mocks = vi.hoisted(() => ({
@@ -363,25 +362,5 @@ describe("CafesAdmin cafés (AC 2.2–2.7)", () => {
     await waitFor(() =>
       expect(screen.getByRole("heading", { name: /add a café/i })).toBeVisible()
     );
-  });
-});
-
-describe("CafesAdmin default actions", () => {
-  it("reports that organizer actions aren't connected yet", async () => {
-    const user = userEvent.setup();
-    render(
-      <CafesAdmin
-        seasons={ADMIN_SEASONS}
-        managedSeasonId={ACTIVE_SEASON.id}
-        cafes={MANAGED_CAFES}
-      />
-    );
-    await user.click(
-      seasonRow(DRAFT_SEASON.id).getByRole("button", { name: /set active/i })
-    );
-
-    expect(await toastStatus()).toHaveTextContent("500");
-    expect(screen.getByText(ACTIONS_PENDING_MESSAGE)).toBeInTheDocument();
-    expect(seasonRow(DRAFT_SEASON.id).getByText("DRAFT")).toBeInTheDocument();
   });
 });

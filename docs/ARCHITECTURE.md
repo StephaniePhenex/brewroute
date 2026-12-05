@@ -242,7 +242,7 @@ Score is `(avgRating ?? 3) + 1.2 * matchingNotes + 0.6 * tagOverlap`. Keep the t
 - **Note match:** a review matches when one of its whole words equals a keyword (`fruit` does not match `Fruity`).
 - **Tie-breaks:** the route starts at the highest score, ties by lower id. Each next stop is the nearest unvisited one; equal distances (within 1 mm) go to the higher score, then the lower id.
 
-**Show route on map** goes to `/`, clears tag filters, highlights stop 1, and draws the dashed burgundy polyline.
+**Show route on map** links to `/?route=<id>,<id>,…` (café ids in stop order). `app/page.tsx` parses it with `lib/concierge/routeParam.ts`: at most 4 uuids, no repeats, and any bad entry drops the whole param. Coordinates always come from the live cafés already loaded, never from the URL; ids retired since planning are skipped. The overlay feeds `CityMap`'s existing `routeOverlay` prop (dashed burgundy `6 4` polyline) and highlights stop 1. `ExploreView` is keyed by the route, so a new route clears tag filters, and shows a dismissible `Concierge route plotted` banner.
 
 ### Deterministic raffle (`mulberry32` + Fisher–Yates)
 

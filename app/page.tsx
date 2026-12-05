@@ -1,10 +1,14 @@
 import { ExploreView } from "@/components/explore/ExploreView";
 import { getRequestExplorerSession } from "@/lib/auth/requestSession";
+import { parseRouteParam, routeOverlayFor } from "@/lib/concierge/routeParam";
 import { getExploreData } from "@/lib/queries/explore";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 interface ExplorePageProps {
-  searchParams: Promise<{ cafe?: string | string[] }>;
+  searchParams: Promise<{
+    cafe?: string | string[];
+    route?: string | string[];
+  }>;
 }
 
 // Per-request: stamps depend on the Clerk session. Also stops the build from
@@ -15,7 +19,7 @@ export const dynamic = "force-dynamic";
 // EXPLORE reads the ACTIVE season with the user-scoped client, so RLS gives
 // signed-out visitors the public view and the session decides stamp state.
 export default async function ExplorePage({ searchParams }: ExplorePageProps) {
-  const [{ cafe }, data, session] = await Promise.all([
+  const [{ cafe, route }, data, session] = await Promise.all([
     searchParams,
     getExploreData(createServerSupabaseClient()),
     getRequestExplorerSession(),
@@ -34,10 +38,16 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
     );
   }
 
+  // `?route=<id>,…` from the concierge's Show route on map (AC 7.5).
+  const routeIds = parseRouteParam(route);
+
   return (
     <ExploreView
+      // A new route remounts the view, which clears any tag filters.
+      key={routeIds?.join(",") ?? "explore"}
       data={data}
       session={session}
+      routeOverlay={routeOverlayFor(routeIds, data.cafes)}
       // `?cafe=<id>` is where sign-in returns a check-in (AC 5.1).
       initialCafeId={typeof cafe === "string" ? cafe : undefined}
     />

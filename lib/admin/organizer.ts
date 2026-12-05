@@ -1,9 +1,25 @@
-// Organizer season and café actions (Issue #9). Stub for the RED commit.
+// Organizer season and café actions (Issue #9, AC 1.1–1.6, 2.2–2.8). The
+// "use server" wrappers in app/admin/actions inject Clerk, the users row and
+// a user-scoped Supabase store; this module holds the rules so they can be
+// unit-tested. Like createReview, every action returns its HTTP status in the
+// body (docs/ARCHITECTURE.md §3).
+//
+// Order per action: Clerk session (no query) → id and Zod checks (no query)
+// → users.role must be ADMIN (via ensure_current_user, never a token claim)
+// → SQL under RLS, which re-checks private.is_admin(). No service-role key.
+import { DatabaseError } from "@/lib/reviews/createReview";
 import type { AdminSeason } from "@/lib/queries/admin";
-import type { CafeFieldErrors, CafeInput } from "@/lib/validations/cafe";
-import type {
-  NewSeasonInput,
-  SeasonFieldErrors,
+import {
+  isGuid,
+  parseCafeInput,
+  type CafeFieldErrors,
+  type CafeInput,
+} from "@/lib/validations/cafe";
+import {
+  defaultPublicSeed,
+  parseSeasonInput,
+  type NewSeasonInput,
+  type SeasonFieldErrors,
 } from "@/lib/validations/season";
 import type { Cafe, ExplorerSession } from "@/lib/types/explore";
 
@@ -24,8 +40,7 @@ export type SaveCafeResult =
 
 /** Remove sets `deleted_at`, Restore clears it; never a hard delete (ADR-3). */
 export type CafeLifecycleResult =
-  | { status: 200; cafe: Cafe }
-  | { status: 403 | 404 | 500; formError: string };
+  { status: 200; cafe: Cafe } | { status: 403 | 404 | 500; formError: string };
 
 export interface OrganizerActions {
   createSeason(input: NewSeasonInput): Promise<CreateSeasonResult>;
@@ -88,6 +103,249 @@ export interface OrganizerDeps {
   logError?(step: string, code: string | undefined): void;
 }
 
-export function createOrganizerActions(_deps: OrganizerDeps): OrganizerActions {
-  throw new Error("Not implemented");
+export const ORGANIZER_MESSAGES = {
+  forbidden: "Only organizers can do that.",
+  seasonMissing: "That season doesn't exist.",
+  cafeMissing: "That café doesn't exist.",
+  retired: "Restore this café before editing it.",
+  rejected: "Some values weren't accepted. Check the form and try again.",
+  failed: "Something went wrong. Try again.",
+} as const;
+
+/** Concurrent creates can pick the same stop number (unique per season). */
+const CREATE_CAFE_ATTEMPTS = 3;
+
+type Forbidden = { status: 403; formError: string };
+type Missing = { status: 404; formError: string };
+type Failed = { status: 500; formError: string };
+type Denied = Forbidden | Missing | Failed;
+type Rejected = {
+  status: 400;
+  fieldErrors: Record<string, never>;
+  formError: string;
+};
+
+const forbidden = (): Forbidden => ({
+  status: 403,
+  formError: ORGANIZER_MESSAGES.forbidden,
+});
+const missing = (formError: string): Missing => ({ status: 404, formError });
+
+function codeOf(error: unknown): string | undefined {
+  return error instanceof DatabaseError ? error.code : undefined;
+}
+
+export function createOrganizerActions(deps: OrganizerDeps): OrganizerActions {
+  const log =
+    deps.logError ??
+    ((step: string, code: string | undefined) =>
+      console.error(`[organizer] ${step} failed`, code));
+
+  /** Maps a thrown error to a result; logs the step and code only (A09). */
+  function fail(error: unknown, step: string, notFound: string): Denied;
+  function fail(
+    error: unknown,
+    step: string,
+    notFound: string,
+    allowRejected: true
+  ): Denied | Rejected;
+  function fail(
+    error: unknown,
+    step: string,
+    notFound: string,
+    allowRejected = false
+  ): Denied | Rejected {
+    const code = codeOf(error);
+    log(step, code);
+    switch (code) {
+      case "42501":
+      case "PT403":
+        return forbidden();
+      case "PT404":
+      case "23503":
+        return missing(notFound);
+      case "23514":
+        if (allowRejected) {
+          return {
+            status: 400,
+            fieldErrors: {},
+            formError: ORGANIZER_MESSAGES.rejected,
+          };
+        }
+    }
+    return { status: 500, formError: ORGANIZER_MESSAGES.failed };
+  }
+
+  /** users.role from the database; a missing row is not an organizer. */
+  async function isOrganizer(action: string): Promise<boolean> {
+    const session = await deps.getSession();
+    if (session?.role === "ADMIN") return true;
+    log(`${action}.authorize`, "forbidden");
+    return false;
+  }
+
+  async function createSeason(
+    input: NewSeasonInput
+  ): Promise<CreateSeasonResult> {
+    if (!(await deps.isSignedIn())) return forbidden();
+    const parsed = parseSeasonInput(input);
+    if (!parsed.ok) return { status: 400, fieldErrors: parsed.fieldErrors };
+
+    let step = "createSeason.session";
+    try {
+      if (!(await isOrganizer("createSeason"))) return forbidden();
+      step = "createSeason.insert";
+      const { name, theme, minCheckins, winnerCount } = parsed.data;
+      const season = await deps.getStore().insertSeason({
+        name,
+        theme,
+        min_checkins: minCheckins,
+        winner_count: winnerCount,
+        // Status is left to the column default (DRAFT, AC 1.5).
+        public_seed: defaultPublicSeed(name, deps.now().getUTCFullYear()),
+      });
+      return { status: 201, season };
+    } catch (error) {
+      const result = fail(error, step, ORGANIZER_MESSAGES.seasonMissing, true);
+      return result.status === 404
+        ? { status: 500, formError: ORGANIZER_MESSAGES.failed }
+        : result;
+    }
+  }
+
+  async function setActiveSeason(
+    seasonId: string
+  ): Promise<SetActiveSeasonResult> {
+    if (!(await deps.isSignedIn())) return forbidden();
+    if (!isGuid(seasonId)) return missing(ORGANIZER_MESSAGES.seasonMissing);
+
+    let step = "setActiveSeason.session";
+    try {
+      if (!(await isOrganizer("setActiveSeason"))) return forbidden();
+      const store = deps.getStore();
+      // ADR-2: the RPC archives the previous ACTIVE season and activates
+      // this one in one transaction, serialised by an advisory lock.
+      step = "setActiveSeason.activate";
+      await store.activateSeason(seasonId);
+      step = "setActiveSeason.read";
+      const season = await store.getSeason(seasonId);
+      return season
+        ? { status: 200, season }
+        : missing(ORGANIZER_MESSAGES.seasonMissing);
+    } catch (error) {
+      return fail(error, step, ORGANIZER_MESSAGES.seasonMissing);
+    }
+  }
+
+  async function createCafe(
+    seasonId: string,
+    input: CafeInput
+  ): Promise<SaveCafeResult> {
+    if (!(await deps.isSignedIn())) return forbidden();
+    if (!isGuid(seasonId)) return missing(ORGANIZER_MESSAGES.seasonMissing);
+    const parsed = parseCafeInput(input);
+    if (!parsed.ok) return { status: 400, fieldErrors: parsed.fieldErrors };
+
+    let step = "createCafe.session";
+    try {
+      if (!(await isOrganizer("createCafe"))) return forbidden();
+      const store = deps.getStore();
+      step = "createCafe.season";
+      if (!(await store.getSeason(seasonId))) {
+        return missing(ORGANIZER_MESSAGES.seasonMissing);
+      }
+
+      for (let attempt = 1; ; attempt++) {
+        step = "createCafe.order";
+        const last = await store.maxSortOrder(seasonId);
+        step = "createCafe.insert";
+        try {
+          const cafe = await store.insertCafe({
+            ...parsed.data,
+            season_id: seasonId,
+            // Retired cafés keep their stop number, so count them too.
+            sort_order: last === null ? 0 : last + 1,
+          });
+          return { status: 201, cafe };
+        } catch (error) {
+          if (codeOf(error) !== "23505" || attempt >= CREATE_CAFE_ATTEMPTS) {
+            throw error;
+          }
+        }
+      }
+    } catch (error) {
+      return fail(error, step, ORGANIZER_MESSAGES.seasonMissing, true);
+    }
+  }
+
+  async function updateCafe(
+    cafeId: string,
+    input: CafeInput
+  ): Promise<SaveCafeResult> {
+    if (!(await deps.isSignedIn())) return forbidden();
+    if (!isGuid(cafeId)) return missing(ORGANIZER_MESSAGES.cafeMissing);
+    const parsed = parseCafeInput(input);
+    if (!parsed.ok) return { status: 400, fieldErrors: parsed.fieldErrors };
+
+    let step = "updateCafe.session";
+    try {
+      if (!(await isOrganizer("updateCafe"))) return forbidden();
+      const store = deps.getStore();
+      // Guarded on deleted_at is null, so it can't race a Remove.
+      step = "updateCafe.update";
+      const cafe = await store.updateLiveCafe(cafeId, parsed.data);
+      if (cafe) return { status: 200, cafe };
+
+      step = "updateCafe.read";
+      const existing = await store.getCafe(cafeId);
+      if (!existing) return missing(ORGANIZER_MESSAGES.cafeMissing);
+      return {
+        status: 400,
+        fieldErrors: {},
+        formError: ORGANIZER_MESSAGES.retired,
+      };
+    } catch (error) {
+      return fail(error, step, ORGANIZER_MESSAGES.cafeMissing, true);
+    }
+  }
+
+  /**
+   * Remove / Restore (ADR-3): only deleted_at changes, so reviews stay. Both
+   * are idempotent: a café already in the target state is returned as is.
+   */
+  async function setRetired(
+    action: "softDeleteCafe" | "restoreCafe",
+    cafeId: string,
+    deletedAt: () => string | null
+  ): Promise<CafeLifecycleResult> {
+    if (!(await deps.isSignedIn())) return forbidden();
+    if (!isGuid(cafeId)) return missing(ORGANIZER_MESSAGES.cafeMissing);
+
+    let step = `${action}.session`;
+    try {
+      if (!(await isOrganizer(action))) return forbidden();
+      const store = deps.getStore();
+      step = `${action}.update`;
+      const changed = await store.setDeletedAt(cafeId, deletedAt());
+      if (changed) return { status: 200, cafe: changed };
+
+      step = `${action}.read`;
+      const existing = await store.getCafe(cafeId);
+      return existing
+        ? { status: 200, cafe: existing }
+        : missing(ORGANIZER_MESSAGES.cafeMissing);
+    } catch (error) {
+      return fail(error, step, ORGANIZER_MESSAGES.cafeMissing);
+    }
+  }
+
+  return {
+    createSeason,
+    setActiveSeason,
+    createCafe,
+    updateCafe,
+    softDeleteCafe: (cafeId) =>
+      setRetired("softDeleteCafe", cafeId, () => deps.now().toISOString()),
+    restoreCafe: (cafeId) => setRetired("restoreCafe", cafeId, () => null),
+  };
 }

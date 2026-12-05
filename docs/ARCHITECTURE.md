@@ -211,7 +211,7 @@ Order: Clerk session (no query) → Zod → `ensure_current_user` → `active_ca
 
 1. The Clerk session, with no query. A signed-out caller gets `403`, because these actions have no `302`; the middleware already redirects on the page.
 2. The id check: a non-GUID gives `404`.
-3. Zod, which gives `400`. Latitude and longitude must be finite (`NaN` and `±Infinity` are rejected), text is stripped of `<`, `>` and NUL, and tags are trimmed and de-duplicated, with between 1 and 20 tags of up to 40 characters each.
+3. Zod, which gives `400`. Latitude and longitude must be finite (`NaN` and `±Infinity` are rejected), text goes through `sanitizeLabel`, which strips `<`, `>`, control, zero-width and bidi-override characters, and lengths are counted in code points like `char_length`. Tags are trimmed and de-duplicated, with between 1 and 20 tags of up to 40 characters each.
 4. `ensure_current_user`, where `users.role` must be `ADMIN`; otherwise `403`. Clerk's `app_role` is never trusted here.
 5. SQL with the user-scoped client, so RLS `private.is_admin()` checks again. No service-role key is used.
 

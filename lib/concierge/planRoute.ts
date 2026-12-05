@@ -48,6 +48,8 @@ export const DEFAULT_TIME_BUDGET: TimeBudget = 120;
 export const TRAVEL_MODES = ["foot", "bike"] as const;
 export const DEFAULT_MODE: TravelMode = "foot";
 export const PROMPT_MAX = 500;
+/** The narrative shown to explorers is clipped to this many characters. */
+export const NARRATIVE_MAX = 600;
 export const CHIP_MAX = 40;
 export const CHIPS_MAX = 8;
 
@@ -300,6 +302,17 @@ export async function planRoute(
   };
 }
 
+/** At most `max` code points, ending in `…` when cut. */
+function clip(text: string, max: number): string {
+  const chars = [...text];
+  return chars.length <= max
+    ? text
+    : `${chars
+        .slice(0, max - 1)
+        .join("")
+        .trimEnd()}…`;
+}
+
 async function narrate(
   narrator: ConciergeNarrator | undefined,
   log: (step: string, code: string | undefined) => void,
@@ -308,7 +321,7 @@ async function narrate(
   if (!narrator || input.itinerary.stops.length === 0) return null;
   try {
     const text = await narrator.narrate(structuredClone(input));
-    return text.trim() || null;
+    return clip(text.trim(), NARRATIVE_MAX) || null;
   } catch (error) {
     log("narrate", errorCode(error));
     return null;

@@ -11,8 +11,9 @@ type Client = Pick<SupabaseClient<Database>, "from">;
 
 const CAFE_COLUMNS =
   "id, season_id, name, address, latitude, longitude, tags, sort_order, deleted_at";
+// Only what scoring and citations need; no user ids or display names.
 const REVIEW_COLUMNS =
-  "id, user_id, cafe_id, season_id, coffee_quality, ambiance, workspace_friendliness, note, created_at, users(display_name)";
+  "cafe_id, note, created_at, coffee_quality, ambiance, workspace_friendliness";
 
 function fail(error: { code?: string; message: string }): never {
   throw new DatabaseError(error.code, error.message);
@@ -64,16 +65,12 @@ export function createSupabaseConciergeSource(
         .order("created_at", { ascending: false });
       if (error) fail(error);
       return (data ?? []).map((r) => ({
-        id: r.id,
-        userId: r.user_id,
         cafeId: r.cafe_id,
-        seasonId: r.season_id,
+        note: r.note,
+        createdAt: r.created_at,
         coffeeQuality: r.coffee_quality,
         ambiance: r.ambiance,
         workspaceFriendliness: r.workspace_friendliness,
-        note: r.note,
-        createdAt: r.created_at,
-        authorName: r.users?.display_name ?? "Explorer",
       }));
     },
   };

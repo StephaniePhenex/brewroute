@@ -2,17 +2,41 @@
 // planRoute. Each one is a read-only query through a ConciergeDataSource
 // built on the caller's Clerk token, so RLS decides what they can see; none
 // of them fetches a URL or writes (A10).
-import { averageRating } from "@/lib/exploreUtils";
 import type { Cafe, Review } from "@/lib/types/explore";
 import { legKms, orderStops, routeMinutes, type TravelMode } from "./geo";
 import { tagOverlap, words, type NoteHit } from "./scoring";
+
+/** Only the review fields the tools use: no user ids or names. */
+export type ConciergeReview = Pick<
+  Review,
+  | "cafeId"
+  | "note"
+  | "createdAt"
+  | "coffeeQuality"
+  | "ambiance"
+  | "workspaceFriendliness"
+>;
 
 /** Read-only data access for the tools. */
 export interface ConciergeDataSource {
   /** Live cafés (`active_cafes`) in the season, in stop order. */
   listLiveCafes(seasonId: string): Promise<Cafe[]>;
   /** Every review of those cafés. */
-  listReviews(cafeIds: readonly string[]): Promise<Review[]>;
+  listReviews(cafeIds: readonly string[]): Promise<ConciergeReview[]>;
+}
+
+const mean = (values: readonly number[]): number =>
+  values.reduce((sum, v) => sum + v, 0) / values.length;
+
+/** Same rule as EXPLORE's averageRating: mean of per-review means, 1 dp. */
+function averageRating(reviews: readonly ConciergeReview[]): number | null {
+  if (reviews.length === 0) return null;
+  const avg = mean(
+    reviews.map((r) =>
+      mean([r.coffeeQuality, r.ambiance, r.workspaceFriendliness])
+    )
+  );
+  return Math.round(avg * 10) / 10;
 }
 
 // ── Step 1 ──────────────────────────────────────────────────────────────────

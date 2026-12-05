@@ -201,35 +201,48 @@ Order: Clerk session (no query) → Zod → `ensure_current_user` → `active_ca
 
 ## 4. AI Concierge Tooling Architecture (Claude Agent SDK)
 
-`/concierge` calls the three tools in order and prints each step. The model writes the reply. Scoring, pruning, and stop order stay in tool code.
+`/concierge` calls the three tools in a fixed order and prints each step (`lib/concierge/`). Scoring, pruning, and stop order stay in tool code. The tools are not registered with the model and the model never chooses or orders them: `planRoute` runs them itself, then hands a copy of the finished itinerary to an optional narrator, which writes a short reply. A narrator failure still returns the route with `narrative: null`.
+
+Wiring (`app/concierge/actions.ts`): the data source and season lookup (`lib/concierge/supabaseSource.ts`) use the caller's Clerk-token client. The narrator (`lib/concierge/claudeNarrator.ts`) calls Claude Opus 5.5 at low effort with default refusal fallbacks, gets the explorer's prompt as JSON data, and has no tools. It runs only when the server-only `ANTHROPIC_API_KEY` is set.
+
+Order (`lib/concierge/planRoute.ts`): Clerk session (`302` → `/sign-in?redirect_url=%2Fconcierge`) → Zod (`400`) → active season (`400` with `formError` when none) → tools → narrator. Database failures are `500`; the server logs only the step and error code.
 
 ```ts
-interface GetSeasonalCafesInput { seasonId: string; tags: string[] }
+interface ConciergeDataSource { // user-scoped client, read-only, RLS applies
+  listLiveCafes(seasonId: string): Promise<Cafe[]>;   // active_cafes
+  listReviews(cafeIds: readonly string[]): Promise<Review[]>;
+}
+interface GetSeasonalCafesInput { seasonId: string; tags: string[] } // chips + prompt keywords
 interface SeasonalCafe {
   id: string; name: string; latitude: number; longitude: number;
-  tags: string[]; avgRating: number | null; // null scores as 3
+  tags: string[]; avgRating: number | null; // 1 decimal; null scores as 3
 }
 interface GetSeasonalCafesOutput {
-  cafes: SeasonalCafe[]; // tag match; if none, all live cafés in the season
+  cafes: SeasonalCafe[]; // tag match in stop order; if none, all live cafés
+  fallback: boolean;     // true when no tag matched
 }
 interface SearchCafeReviewsInput { cafeIds: string[]; keywords: string[] }
 interface ReviewHit { cafeId: string; note: string; matched: boolean }
-interface SearchCafeReviewsOutput { reviews: ReviewHit[] }
+interface SearchCafeReviewsOutput { reviews: ReviewHit[] } // newest first
 interface RouteCafe {
-  id: string; name: string; latitude: number; longitude: number; score: number;
+  id: string; name: string; latitude: number; longitude: number;
+  score: number; citation: string;
 }
-interface CalculateRouteOrderInput { cafes: RouteCafe[] }
+interface CalculateRouteOrderInput { cafes: RouteCafe[]; mode: "foot" | "bike" }
 interface RouteStop { cafeId: string; name: string; legKm: number; citation: string }
 interface CalculateRouteOrderOutput {
-  stops: RouteStop[]; totalKm: number; totalMinutes: number;
+  stops: RouteStop[]; totalKm: number; totalMinutes: number; // first legKm is 0
 }
 ```
 
-Score is `(avgRating ?? 3) + 1.2 * matchingNotes + 0.6 * tagOverlap`. Keep the top 4, then drop the lowest score until `travelMinutes + 20 * stopCount ≤ timeBudget`, always leaving at least one stop. Distance is Haversine × `1.25`. Speed is `4.8 km/h` (Foot) or `14 km/h` (Bike). `calculateRouteOrder` orders that set by nearest neighbour. Each stop cites a matching note, or the café rating when no note matches.
+Score is `(avgRating ?? 3) + 1.2 * matchingNotes + 0.6 * tagOverlap`. Keep the top 4 (ties by id), then drop the lowest score until `travelMinutes + 20 * stopCount ≤ timeBudget`, always leaving at least one stop. Distance is Haversine (R = 6371 km) × `1.25`. Speed is `4.8 km/h` (Foot) or `14 km/h` (Bike). `calculateRouteOrder` orders that set by nearest neighbour. Each stop cites its newest matching note, then `Rated N.N / 5`, then `No ratings yet`.
 
-**Show route on map** goes to `/`, clears tag filters, highlights stop 1, and draws the dashed burgundy polyline.
+- **Keywords:** the prompt and chips are lowercased and split on anything that isn't a Unicode letter or digit (so `<` and `>` never survive). Words under 3 letters and stopwords are dropped, duplicates removed, at most 12 kept.
+- **Tag match:** a term matches a café tag when it equals the whole tag or one whole word of it, ignoring case (`quiet` matches `Quiet / Reading`; `read` does not). `tagOverlap` counts each café tag once.
+- **Note match:** a review matches when one of its whole words equals a keyword (`fruit` does not match `Fruity`).
+- **Tie-breaks:** the route starts at the highest score, ties by lower id. Each next stop is the nearest unvisited one; equal distances (within 1 mm) go to the higher score, then the lower id.
 
-`[TODO: Teammate to finalize]` Agent SDK tool registration, the keyword match, and the nearest-neighbour tie-break.
+**Show route on map** links to `/?route=<id>,<id>,…` (café ids in stop order). `app/page.tsx` parses it with `lib/concierge/routeParam.ts`: at most 4 uuids, no repeats, and any bad entry drops the whole param. Coordinates always come from the live cafés already loaded, never from the URL; ids retired since planning are skipped. The overlay feeds `CityMap`'s existing `routeOverlay` prop (dashed burgundy `6 4` polyline) and highlights stop 1. `ExploreView` is keyed by the route, so a new route clears tag filters, and shows a dismissible `Concierge route plotted` banner.
 
 ### Deterministic raffle (`mulberry32` + Fisher–Yates)
 

@@ -45,13 +45,39 @@ const LIVE: LiveExploreData = {
   reviews: [],
 };
 
+const STOP_A = "aaaaaaaa-1111-4111-8111-111111111111";
+const STOP_B = "bbbbbbbb-1111-4111-8111-111111111111";
+
+function liveCafe(id: string, latitude: number, longitude: number) {
+  return {
+    id,
+    seasonId: LIVE.season.id,
+    name: id,
+    address: "1 Main St",
+    latitude,
+    longitude,
+    tags: ["Jazz"],
+    sortOrder: 0,
+    deletedAt: null,
+  };
+}
+
+const WITH_CAFES: LiveExploreData = {
+  ...LIVE,
+  cafes: [liveCafe(STOP_A, 49.1, -123.1), liveCafe(STOP_B, 49.2, -123.2)],
+};
+
 const SESSION: ExplorerSession = {
   userId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
   displayName: "Wren Ito",
   role: "USER",
 };
 
-type Params = { demo?: string | string[]; cafe?: string | string[] };
+type Params = {
+  demo?: string | string[];
+  cafe?: string | string[];
+  route?: string | string[];
+};
 
 async function renderPage(params: Params = {}) {
   render(await ExplorePage({ searchParams: Promise.resolve(params) }));
@@ -106,5 +132,35 @@ describe("EXPLORE page — live data (Issue #7)", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
       /no season is running/i
     );
+  });
+});
+
+describe("EXPLORE page — concierge route handoff (AC 7.5)", () => {
+  it("plots ?route= as an overlay in route order, highlighting stop 1", async () => {
+    mocks.getExploreData.mockResolvedValue(WITH_CAFES);
+    const props = await renderPage({ route: `${STOP_B},${STOP_A}` });
+    expect(props?.routeOverlay).toEqual({
+      points: [
+        { lat: 49.2, lng: -123.2 },
+        { lat: 49.1, lng: -123.1 },
+      ],
+      highlightCafeId: STOP_B,
+    });
+  });
+
+  it("ignores a malformed or repeated ?route=", async () => {
+    mocks.getExploreData.mockResolvedValue(WITH_CAFES);
+    expect(
+      (await renderPage({ route: `${STOP_A},javascript:alert(1)` }))
+        ?.routeOverlay
+    ).toBeUndefined();
+    expect(
+      (await renderPage({ route: [STOP_A, STOP_B] }))?.routeOverlay
+    ).toBeUndefined();
+  });
+
+  it("passes no overlay without ?route=", async () => {
+    mocks.getExploreData.mockResolvedValue(WITH_CAFES);
+    expect((await renderPage())?.routeOverlay).toBeUndefined();
   });
 });

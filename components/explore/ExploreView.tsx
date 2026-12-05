@@ -65,6 +65,8 @@ export function ExploreView({
   // Check-ins saved this visit, shown before revalidatePath("/") refreshes
   // `data`; deduped by id once the server copy arrives.
   const [newReviews, setNewReviews] = useState<Review[]>([]);
+  // AC 7.5: "Concierge route plotted" until dismissed; the route stays drawn.
+  const [routeBannerOpen, setRouteBannerOpen] = useState(true);
   const cardRefs = useRef(new Map<string, HTMLButtonElement>());
 
   const reviews = useMemo(() => {
@@ -177,6 +179,30 @@ export function ExploreView({
           progress={progress}
           raffleStatus={raffleStatus(data.season, raffleCount, session)}
         />
+
+        {routeOverlay && routeBannerOpen && (
+          <div
+            role="status"
+            aria-label="Concierge route"
+            className="mt-6 flex items-center justify-between gap-4 rounded-toast border-2 border-ink bg-pink px-4 py-3 shadow-hard"
+          >
+            <p className="font-label text-sm font-semibold tracking-[0.12em] text-burg">
+              Concierge route plotted
+              <span className="ml-2 font-mono text-xs font-normal text-ink">
+                {routeOverlay.points.length}{" "}
+                {routeOverlay.points.length === 1 ? "stop" : "stops"}
+              </span>
+            </p>
+            <button
+              type="button"
+              aria-label="Dismiss concierge route banner"
+              onClick={() => setRouteBannerOpen(false)}
+              className="awa-btn flex h-8 w-8 items-center justify-center bg-paper font-label text-sm font-bold text-burg"
+            >
+              ✕
+            </button>
+          </div>
+        )}
 
         <div className="mt-8 grid gap-[28px] lg:grid-cols-[45fr_55fr]">
           <div className="h-[420px] lg:sticky lg:top-6 lg:h-[min(640px,calc(100vh-3rem))]">

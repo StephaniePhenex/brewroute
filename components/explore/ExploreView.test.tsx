@@ -342,6 +342,54 @@ describe("AC 7.5 handoff — concierge route overlay", () => {
   });
 });
 
+describe("AC 7.5 handoff — Concierge route plotted banner", () => {
+  const ROUTE = {
+    points: [
+      { lat: 49.26, lng: -123.1 },
+      { lat: 49.27, lng: -123.11 },
+      { lat: 49.28, lng: -123.12 },
+    ],
+    highlightCafeId: "cafe-ochre-hour",
+  };
+
+  it("announces the plotted route and its stop count", () => {
+    render(
+      <ExploreView
+        data={MOCK_EXPLORE_DATA}
+        session={MOCK_EXPLORER}
+        routeOverlay={ROUTE}
+      />
+    );
+    const banner = screen.getByRole("status", { name: /concierge route/i });
+    expect(banner).toHaveTextContent("Concierge route plotted");
+    expect(banner).toHaveTextContent("3 stops");
+  });
+
+  it("can be dismissed, leaving the route highlighted", async () => {
+    const user = userEvent.setup();
+    render(
+      <ExploreView
+        data={MOCK_EXPLORE_DATA}
+        session={MOCK_EXPLORER}
+        routeOverlay={ROUTE}
+      />
+    );
+    await user.click(
+      screen.getByRole("button", { name: /dismiss concierge route/i })
+    );
+    expect(screen.queryByText("Concierge route plotted")).toBeNull();
+    expect(storefront("cafe-ochre-hour")).toHaveAttribute(
+      "data-highlighted",
+      "true"
+    );
+  });
+
+  it("is not shown without a route", () => {
+    renderSignedIn();
+    expect(screen.queryByText("Concierge route plotted")).toBeNull();
+  });
+});
+
 describe("Issue #7 — drawer check-in wired to createReview", () => {
   const NOTE = "Velvety cortado and a slow jazz record on.";
 

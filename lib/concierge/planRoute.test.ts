@@ -375,3 +375,33 @@ describe("planRoute — database failures", () => {
     expect(logError).toHaveBeenCalledWith("getActiveSeason", "08006");
   });
 });
+
+describe("planRoute — step log wording and logging defaults", () => {
+  it("says so in the log when no chips or keywords were given", async () => {
+    const { deps: d } = deps();
+    const { steps } = expectOk(
+      await planRoute({ moods: [], flavors: [], prompt: "" }, d)
+    );
+    expect(steps[0]?.detail).toMatch(/no tags/);
+    expect(steps[0]?.detail).toMatch(/all 5 live cafés/);
+    expect(steps[1]?.detail).toMatch(/no keywords/);
+  });
+
+  it("treats a blank narration as no narrative", async () => {
+    const { deps: d } = deps({ narrator: { narrate: async () => "   " } });
+    expect(expectOk(await planRoute({}, d)).narrative).toBeNull();
+  });
+
+  it("logs to the server console with only the step and code by default", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { source } = fakeSource({ error: new Error("secret detail") });
+    const { deps: d } = deps({ getSource: () => source });
+    delete d.logError;
+    await planRoute({}, d);
+    expect(spy).toHaveBeenCalledWith(
+      "[concierge.getSeasonalCafes] failed (code unknown)"
+    );
+    expect(JSON.stringify(spy.mock.calls)).not.toContain("secret detail");
+    spy.mockRestore();
+  });
+});

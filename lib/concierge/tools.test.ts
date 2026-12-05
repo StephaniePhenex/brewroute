@@ -142,6 +142,13 @@ describe("AC 7.2 step 2 — searchCafeReviews(cafeIds, keywords)", () => {
     expect(reviews.map((r) => r.matched)).toEqual([false, false]);
   });
 
+  it("passes source errors through to the caller", async () => {
+    const { source } = fakeSource({ error: new Error("timeout") });
+    await expect(
+      searchCafeReviews(source, { cafeIds: ["cafe-a"], keywords: [] })
+    ).rejects.toThrow("timeout");
+  });
+
   it("does not query the source for an empty café list", async () => {
     const { source } = fakeSource();
     const { reviews } = await searchCafeReviews(source, {

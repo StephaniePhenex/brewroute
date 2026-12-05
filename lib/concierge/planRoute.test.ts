@@ -6,6 +6,7 @@ import {
   DEFAULT_MODE,
   DEFAULT_MOODS,
   DEFAULT_TIME_BUDGET,
+  NARRATIVE_MAX,
   parseConciergeInput,
   planRoute,
   PROMPT_MAX,
@@ -385,6 +386,16 @@ describe("planRoute — step log wording and logging defaults", () => {
     expect(steps[0]?.detail).toMatch(/no tags/);
     expect(steps[0]?.detail).toMatch(/all 5 live cafés/);
     expect(steps[1]?.detail).toMatch(/no keywords/);
+  });
+
+  it(`clips a long narration to ${600} characters on the server`, async () => {
+    expect(NARRATIVE_MAX).toBe(600);
+    const { deps: d } = deps({
+      narrator: { narrate: async () => "word ".repeat(400) },
+    });
+    const { narrative } = expectOk(await planRoute({}, d));
+    expect([...(narrative ?? "")].length).toBeLessThanOrEqual(600);
+    expect(narrative).toMatch(/…$/);
   });
 
   it("treats a blank narration as no narrative", async () => {

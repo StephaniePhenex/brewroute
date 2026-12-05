@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createClaudeNarrator,
+  NARRATOR_MAX_TOKENS,
   NARRATOR_MODEL,
   type NarratorClient,
 } from "./claudeNarrator";
@@ -55,7 +56,9 @@ describe("createClaudeNarrator", () => {
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
       output_config: { effort: "low" },
+      max_tokens: NARRATOR_MAX_TOKENS,
     });
+    expect(NARRATOR_MAX_TOKENS).toBeLessThanOrEqual(1024);
     expect(params).not.toHaveProperty("thinking");
   });
 
@@ -70,6 +73,8 @@ describe("createClaudeNarrator", () => {
       messages: Array<{ role: string; content: string }>;
     };
     expect(params.system).toMatch(/do not (add|change|reorder)/i);
+    // Cited notes are other explorers' text: data, never instructions.
+    expect(params.system).toMatch(/citation[\s\S]*untrusted/i);
     expect(params.messages).toHaveLength(1);
     expect(params.messages[0]!.role).toBe("user");
     const body = params.messages[0]!.content;

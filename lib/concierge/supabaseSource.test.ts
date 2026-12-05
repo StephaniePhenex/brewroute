@@ -137,16 +137,20 @@ describe("createSupabaseConciergeSource", () => {
     const reviews = await createSupabaseConciergeSource(client).listReviews([
       "c1",
     ]);
-    expect(reviews.map((r) => [r.id, r.authorName])).toEqual([
-      ["r1", "Wren"],
-      ["r2", "Explorer"],
-    ]);
-    expect(reviews[0]).toMatchObject({
+    // Only what scoring and citations need: no user ids or names.
+    expect(reviews[0]).toEqual({
       cafeId: "c1",
+      note: "Quiet corner, fruity pour-over.",
+      createdAt: "2026-11-30T20:00:00.000Z",
       coffeeQuality: 5,
       ambiance: 4,
       workspaceFriendliness: 3,
     });
+    expect(reviews).toHaveLength(2);
+    expect(calls).toContainEqual([
+      "select",
+      "cafe_id, note, created_at, coffee_quality, ambiance, workspace_friendliness",
+    ]);
     expect(calls).toContainEqual(["in", "cafe_id", ["c1"]]);
     expect(calls).toContainEqual(["order", "created_at", { ascending: false }]);
   });

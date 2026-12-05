@@ -34,7 +34,9 @@ const INPUT: NarrateInput = {
 };
 
 function fakeClient(response: unknown) {
-  const create = vi.fn(async (_params: unknown) => response);
+  const create = vi.fn<(params: unknown) => Promise<unknown>>(
+    async () => response
+  );
   const client: NarratorClient = { beta: { messages: { create } } } as never;
   return { client, create };
 }

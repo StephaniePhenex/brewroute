@@ -203,6 +203,8 @@ Order: Clerk session (no query) → Zod → `ensure_current_user` → `active_ca
 
 `/concierge` calls the three tools in a fixed order and prints each step (`lib/concierge/`). Scoring, pruning, and stop order stay in tool code. The tools are not registered with the model and the model never chooses or orders them: `planRoute` runs them itself, then hands a copy of the finished itinerary to an optional narrator, which writes a short reply. A narrator failure still returns the route with `narrative: null`.
 
+Wiring (`app/concierge/actions.ts`): the data source and season lookup (`lib/concierge/supabaseSource.ts`) use the caller's Clerk-token client. The narrator (`lib/concierge/claudeNarrator.ts`) calls Claude Opus 5.5 at low effort with default refusal fallbacks, gets the explorer's prompt as JSON data, and has no tools. It runs only when the server-only `ANTHROPIC_API_KEY` is set.
+
 Order (`lib/concierge/planRoute.ts`): Clerk session (`302` → `/sign-in?redirect_url=%2Fconcierge`) → Zod (`400`) → active season (`400` with `formError` when none) → tools → narrator. Database failures are `500`; the server logs only the step and error code.
 
 ```ts

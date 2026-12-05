@@ -49,7 +49,7 @@ const OK: PlanRouteResult = {
 };
 
 function renderView(overrides: Partial<ConciergeViewProps> = {}) {
-  const onPlan = vi.fn(async (_input: unknown) => OK);
+  const onPlan = vi.fn<ConciergeViewProps["onPlan"]>(async () => OK);
   const onRedirect = vi.fn();
   const props: ConciergeViewProps = {
     seasonName: "Winter Espresso Walk",

@@ -197,6 +197,42 @@ RLS is on for all four tables. Supabase's default table grants are revoked; only
 
 Order: Clerk session (no query) → Zod → `ensure_current_user` → `active_cafes` → insert with `user_id` from its column default. The note is measured with `noteLength` (code points, like `char_length`); the drawer's `n/500` counter should use `noteLength` and `NOTE_MAX` from `lib/validations/review.ts`.
 
+**Organizer season and café actions** (`app/admin/actions/{seasons,cafes}.ts` → `lib/admin/organizer.ts`, Issue #9). The UI imports the same types through `components/admin/contracts.ts`. Results go in the body:
+
+| Action | OK | Reject |
+| :--- | :--- | :--- |
+| `createSeason(input)` | `201 { season }` (`DRAFT`) | `400 { fieldErrors: { name?, theme?, minCheckins?, winnerCount? }, formError? }`; `403` / `500 { formError }` |
+| `setActiveSeason(seasonId)` | `200 { season }` (`ACTIVE`) | `403` / `404` / `500 { formError }` |
+| `createCafe(seasonId, input)` | `201 { cafe }` | `400 { fieldErrors: { name?, address?, latitude?, longitude?, tags? }, formError? }`; `403` / `404` / `500` |
+| `updateCafe(cafeId, input)` | `200 { cafe }` | as `createCafe`; a retired café is `400 { fieldErrors: {}, formError }` (restore first) |
+| `softDeleteCafe(cafeId)` / `restoreCafe(cafeId)` | `200 { cafe }`, idempotent | `403` / `404` / `500 { formError }` |
+
+**Order of checks.** Each action runs:
+
+1. The Clerk session, with no query. A signed-out caller gets `403`, because these actions have no `302`; the middleware already redirects on the page.
+2. The id check: a non-GUID gives `404`.
+3. Zod, which gives `400`. Latitude and longitude must be finite (`NaN` and `±Infinity` are rejected), text goes through `sanitizeLabel`, which strips `<`, `>`, control, zero-width and bidi-override characters, and lengths are counted in code points like `char_length`. Tags are trimmed and de-duplicated, with between 1 and 20 tags of up to 40 characters each.
+4. `ensure_current_user`, where `users.role` must be `ADMIN`; otherwise `403`. Clerk's `app_role` is never trusted here.
+5. SQL with the user-scoped client, so RLS `private.is_admin()` checks again. No service-role key is used.
+
+**How each action writes:**
+
+- **`createSeason`:** inserts without `status`, so the column default `DRAFT` applies. `public_seed` is `<NAME-SLUG(≤16)>-<YEAR>`: the name is upper-cased with accents folded, each run of other characters becomes one `-`, the result is cut to 16 characters (or `SEASON` if nothing is left), and the UTC year is added. Example: `AUTUMN-CRAWL-2026`.
+- **`setActiveSeason`:** only calls `activate_season`.
+- **`createCafe`:** uses stop `max(sort_order) + 1` over every café in the season, retired ones included, and retries a `23505` race up to 3 times.
+- **Remove / Restore:** only change `deleted_at`.
+
+**Database errors:**
+
+| Code | Result |
+| :- | :- |
+| `42501` / `PT403` | `403` |
+| `PT404` / `23503` | `404` |
+| `23514` | `400` |
+| anything else | `500` |
+
+Only the step name and the code are logged.
+
 `[TODO: Teammate to finalize]` which reads are Server Actions vs Route Handlers.
 
 ## 4. AI Concierge Tooling Architecture (Claude Agent SDK)

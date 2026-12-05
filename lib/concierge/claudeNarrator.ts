@@ -57,7 +57,9 @@ export function createClaudeNarrator(
           },
         ],
       });
-      if (response.stop_reason === "refusal") return "";
+      // Refused, cut off at max_tokens, or stopped early: show nothing rather
+      // than a partial reply.
+      if (response.stop_reason !== "end_turn") return "";
       return response.content
         .flatMap((block) => (block.type === "text" ? [block.text] : []))
         .join("");

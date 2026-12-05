@@ -25,6 +25,26 @@ export interface ConciergeDataSource {
   listReviews(cafeIds: readonly string[]): Promise<ConciergeReview[]>;
 }
 
+/**
+ * Wraps a source so one route-planning run reads reviews once: steps 1 and 2
+ * ask for the same cafés, and the second call reuses the first result.
+ */
+export function withReviewCache(
+  source: ConciergeDataSource
+): ConciergeDataSource {
+  let cached: { key: string; reviews: Promise<ConciergeReview[]> } | undefined;
+  return {
+    listLiveCafes: (seasonId) => source.listLiveCafes(seasonId),
+    listReviews(cafeIds) {
+      const key = [...cafeIds].sort().join("\n");
+      if (cached?.key !== key) {
+        cached = { key, reviews: source.listReviews(cafeIds) };
+      }
+      return cached.reviews;
+    },
+  };
+}
+
 const mean = (values: readonly number[]): number =>
   values.reduce((sum, v) => sum + v, 0) / values.length;
 

@@ -36,8 +36,12 @@ export async function planRouteAction(
     isSignedIn: async () => (await auth()).userId !== null,
     getActiveSeasonId: () => getActiveSeasonId(supabase()),
     getSource: () => createSupabaseConciergeSource(supabase()),
+    // A stalled narration gives up after 15 s (one retry) and the route
+    // comes back with `narrative: null` instead of hitting the function limit.
     narrator: apiKey
-      ? createClaudeNarrator(new Anthropic({ apiKey }))
+      ? createClaudeNarrator(
+          new Anthropic({ apiKey, timeout: 15_000, maxRetries: 1 })
+        )
       : undefined,
   });
 }

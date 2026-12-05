@@ -23,6 +23,7 @@ import {
   extractKeywords,
   getSeasonalCafes,
   searchCafeReviews,
+  withReviewCache,
   type CalculateRouteOrderOutput,
   type ConciergeDataSource,
   type RouteCafe,
@@ -227,7 +228,7 @@ export async function planRoute(
       return { status: 400, fieldErrors: {}, formError: NO_SEASON };
 
     step = "getSource";
-    const source = deps.getSource();
+    const source = withReviewCache(deps.getSource());
 
     // Chips are whole tags; free-text keywords match single tag words.
     step = "getSeasonalCafes";

@@ -258,7 +258,7 @@ Create these only after Issue 7, Issue 8, Issue 9, and Issue 10 are on `origin/m
 | :--- | :--- | :--- |
 | Issue | AI Route and Tasting Concierge | Organizer raffle audit dashboard |
 | Owner | Partner B | Partner A |
-| Owns | `app/concierge/**`, `lib/concierge/**` | `app/admin/raffle/**` (page, UI, and Server Actions in this folder) |
+| Owns | `app/concierge/**`, `lib/concierge/**`, plus the AC 7.5 handoff: `app/page.tsx` (route query parsing only) and `components/explore/**` (concierge banner only) | `app/admin/raffle/**` (page, UI, and Server Actions in this folder) |
 | May add | `@anthropic-ai/sdk` in `package.json` on this branch only | nothing in `package.json` |
 | Must not edit | `app/admin/**`, `lib/raffleEngine.ts`, `components/map/**` (pass a route query into the Sprint 1 overlay prop) | `app/concierge/**`, `lib/concierge/**`, `lib/raffleEngine.ts` (import it; do not change the algorithm) |
 
@@ -279,6 +279,7 @@ git worktree remove ../brewroute-raffle
 
 - **Milestone:** Sprint 2
 - **Branch:** `feat/issue-11-ai-concierge`
+- **Owns:** `app/concierge/**`, `lib/concierge/**`, `app/page.tsx` (route query parsing only), `components/explore/**` (concierge banner only). `app/page.tsx` does not read `?route=` and `ExploreView` has no banner on `main`, so AC 7.5 cannot land inside the concierge folders alone. Neither file is touched by Issue 12.
 - **Acceptance criteria:**
   - AC 7.1 — prompt, mood chips (default `Quiet / Reading`), flavor chips (default `Fruity / floral`), time budget `60 | 90 | 120 | 180` (default `120`), mode `foot | bike`.
   - AC 7.2 — visible step log, in order: `getSeasonalCafes`, `searchCafeReviews`, `calculateRouteOrder`. Tools are read-only queries. Tag match falls back to all live cafés in the season.

@@ -5,7 +5,9 @@ import { Masthead } from "@/components/explore/Masthead";
 const SWITCH = { name: "Switch view" };
 
 function precedes(a: Element, b: Element): boolean {
-  return Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  return Boolean(
+    a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
+  );
 }
 
 describe("Masthead brand lockup", () => {
@@ -60,15 +62,19 @@ describe("Masthead EXPLORER | ORGANIZER switch", () => {
     expect(
       within(group).queryByRole("link", { name: "EXPLORER" })
     ).not.toBeInTheDocument();
-    expect(within(group).getByRole("link", { name: "ORGANIZER" })).toHaveAttribute(
-      "href",
-      "/admin"
-    );
+    expect(
+      within(group).getByRole("link", { name: "ORGANIZER" })
+    ).toHaveAttribute("href", "/admin");
   });
 
   it("is flat: no hard-offset shadow class", () => {
     render(
-      <Masthead active="EXPLORE" counter="0/4 STAMPS" onSignOut={vi.fn()} isAdmin />
+      <Masthead
+        active="EXPLORE"
+        counter="0/4 STAMPS"
+        onSignOut={vi.fn()}
+        isAdmin
+      />
     );
     const group = screen.getByRole("group", SWITCH);
     expect(group.className).not.toContain("awa-btn");
@@ -77,7 +83,12 @@ describe("Masthead EXPLORER | ORGANIZER switch", () => {
 
   it("stacks nav, switch, counter, then auth control", () => {
     render(
-      <Masthead active="EXPLORE" counter="1/4 STAMPS" onSignOut={vi.fn()} isAdmin />
+      <Masthead
+        active="EXPLORE"
+        counter="1/4 STAMPS"
+        onSignOut={vi.fn()}
+        isAdmin
+      />
     );
     const nav = screen.getByRole("navigation", { name: "Explorer sections" });
     const group = screen.getByRole("group", SWITCH);

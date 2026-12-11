@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { AdminMasthead } from "@/components/admin/AdminMasthead";
 
 function precedes(a: Element, b: Element): boolean {
-  return Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  return Boolean(
+    a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
+  );
 }
 
 describe("AdminMasthead", () => {
@@ -23,10 +25,9 @@ describe("AdminMasthead", () => {
     expect(
       within(group).queryByRole("link", { name: "ORGANIZER" })
     ).not.toBeInTheDocument();
-    expect(within(group).getByRole("link", { name: "EXPLORER" })).toHaveAttribute(
-      "href",
-      "/"
-    );
+    expect(
+      within(group).getByRole("link", { name: "EXPLORER" })
+    ).toHaveAttribute("href", "/");
     expect(group.className).not.toContain("awa-btn");
   });
 

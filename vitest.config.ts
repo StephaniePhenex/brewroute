@@ -9,6 +9,9 @@ export default defineConfig({
   resolve: {
     alias: { "@": rootDir },
   },
+  // Map components import leaflet/maplibre CSS; skip the Tailwind PostCSS
+  // plugin (postcss.config.mjs) so jsdom tests can load them.
+  css: { postcss: { plugins: [] } },
   test: {
     environment: "jsdom",
     setupFiles: ["./vitest.setup.ts"],

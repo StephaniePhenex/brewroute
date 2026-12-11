@@ -39,6 +39,11 @@ export interface MastheadProps {
   onSignOut?: () => void;
   signingOut?: boolean;
   signOutError?: string | null;
+  /**
+   * Session role is ADMIN. Only shows the link to /admin; /admin still gates
+   * on users.role server-side (ADR-1), so this is navigation, not security.
+   */
+  isAdmin?: boolean;
 }
 
 export function Masthead({
@@ -47,7 +52,10 @@ export function Masthead({
   onSignOut,
   signingOut = false,
   signOutError = null,
+  isAdmin = false,
 }: MastheadProps) {
+  // A signed-out visitor has no role, whatever the caller passes.
+  const showOrganizerLink = isAdmin && Boolean(onSignOut);
   return (
     <header className="relative flex min-h-[150px] flex-col items-center justify-center gap-3 bg-pink px-6 py-6 md:px-12">
       <div className="flex items-center gap-3">
@@ -81,6 +89,14 @@ export function Masthead({
       </nav>
 
       <div className="flex flex-col items-center gap-2 md:absolute md:right-12 md:top-6 md:items-end">
+        {showOrganizerLink && (
+          <Link
+            href="/admin"
+            className="awa-btn bg-paper px-3 py-1 font-label text-xs font-semibold tracking-[0.12em] text-burg"
+          >
+            ORGANIZER VIEW
+          </Link>
+        )}
         <p className="font-label text-base font-bold tracking-[0.12em] text-burg">
           {counter}
         </p>

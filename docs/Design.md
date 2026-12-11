@@ -78,7 +78,7 @@ Five full-bleed vertical bands with no outer page frame:
      - **Explorer:** `EXPLORE • STAMP • CONCIERGE`
      - **Organizer:** `STREETSCAPE • CAFÉS • RAFFLE`
      - Active tab: burgundy pill (`#6B2133`) with pink text (`#F7C5D0`), `aria-current="page"`.
-   - **Top-Right Utility:** `EXPLORER / ORGANIZER` segmented pill (dev/demo only) above `X/Y STAMPS` (`16px Jost 700`) or `N CURATED STOPS`.
+   - **Top-Right Utility:** a role-aware view link above `X/Y STAMPS` (`16px Jost 700`) or `N CURATED STOPS`. The Explorer masthead shows `ORGANIZER VIEW` (links to `/admin`) only to a signed-in `ADMIN`; the Organizer masthead shows `EXPLORER VIEW` (links to `/`). Both are `awa-btn` paper pills. This replaces the prototype's dev/demo `EXPLORER / ORGANIZER` segmented pill, which is not built. The link is navigation only; `/admin` still enforces `ADMIN` server-side.
 2. **Hero Streetscape:** Full-width horizontal flex row of storefronts (`min-w-[220px]`, `viewBox="0 0 320 274"`), flush under masthead. Stamped cafés show a tilted circular burgundy `STAMPED` postmark (`mix-blend-mode: multiply`). Non-matching storefronts under active tag filters drop to `opacity: 0.38`.
 3. **Pavement Strip:** `40px` `#F6EFE2` band with subtle vertical joints every `96px` (`rgba(59,38,33,0.09)`, `aria-hidden="true"`).
 4. **Main Canvas (`#F5EFE6`, `pt-10 pb-20 px-6 md:px-12`):**

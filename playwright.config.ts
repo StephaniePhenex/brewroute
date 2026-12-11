@@ -1,18 +1,19 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// End-to-end journeys from CLAUDE.md §4 (Issue #10).
+// End-to-end journeys from CLAUDE.md §4 (Issue #10). See e2e/README.md.
 //
-// The app needs real Clerk keys at runtime (clerkMiddleware throws without
-// them), so these specs run against a server started with the developer's own
-// git-ignored .env.local, or against E2E_BASE_URL. CI runs them only when the
-// repository opts in (see .github/workflows/ci.yml). No secret is read or
-// written here.
+// `@public` journeys need no account: CI runs them on every pull request
+// against a local Supabase stack with placeholder Clerk keys. Signed-in
+// journeys need a Clerk development instance with test users and are opt-in
+// (E2E_SIGNED_IN=1). No secret is read or written here; values come from the
+// environment the run starts with.
 const PORT = Number(process.env.E2E_PORT ?? 3100);
 const externalBaseURL = process.env.E2E_BASE_URL;
 
 export default defineConfig({
   testDir: "./e2e",
   testMatch: "**/*.spec.ts",
+  globalSetup: "./e2e/global-setup.ts",
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,

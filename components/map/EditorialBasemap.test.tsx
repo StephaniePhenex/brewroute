@@ -1,4 +1,4 @@
-import { act, render } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import L from "leaflet";
 import { MapContainer } from "react-leaflet";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,14 @@ const plugin = vi.hoisted(() => ({
   fail: false,
   options: undefined as unknown,
   glMap: undefined as unknown,
+}));
+
+const worker = vi.hoisted(() => ({ setWorkerUrl: vi.fn() }));
+
+// MapLibre's own worker URL breaks once bundled (Turbopack); we pin it.
+vi.mock("maplibre-gl", () => ({
+  setWorkerUrl: worker.setWorkerUrl,
+  getVersion: () => "6.22.0",
 }));
 
 vi.mock("@/components/map/editorialStyle", async (orig) => ({
@@ -35,6 +43,8 @@ vi.mock("@maplibre/maplibre-gl-leaflet", () => ({
       emit: (event: string) => handlers[event]?.(),
     };
     const Fake = L.Layer.extend({
+      onAdd() {},
+      onRemove() {},
       getMaplibreMap: () => plugin.glMap,
     });
     return new Fake();
@@ -69,9 +79,10 @@ describe("EditorialBasemap with WebGL", () => {
   it("loads the CARTO voyager vector style and restyles it on style.load", async () => {
     webgl.on = true;
     mapWith();
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await waitFor(() => expect(plugin.options).toBeDefined());
+    expect(worker.setWorkerUrl).toHaveBeenCalledWith(
+      "/vendor/maplibre-gl-worker.mjs?v=6.22.0"
+    );
     const options = plugin.options as { style: string };
     expect(options.style).toContain(
       "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json"
@@ -94,10 +105,8 @@ describe("EditorialBasemap with WebGL", () => {
     webgl.on = true;
     plugin.fail = true;
     mapWith();
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    expect(document.querySelector(".editorial-raster")).not.toBeNull();
+    await waitFor(() =>
+      expect(document.querySelector(".editorial-raster")).not.toBeNull()
+    );
   });
 });

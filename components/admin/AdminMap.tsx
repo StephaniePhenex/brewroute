@@ -7,24 +7,17 @@ import {
   CircleMarker,
   MapContainer,
   Marker,
-  TileLayer,
   ZoomControl,
   useMapEvents,
 } from "react-leaflet";
 import type { Coords } from "@/components/admin/coords";
+import { EditorialBasemap } from "@/components/map/EditorialBasemap";
+import { MapChrome } from "@/components/map/MapChrome";
 import { initialMapView } from "@/components/map/mapView";
 import { usePinIcon } from "@/components/map/pinIcon";
 import { STORE_SKINS } from "@/components/storefront";
 import { skinIndex } from "@/lib/exploreUtils";
 import type { Cafe } from "@/lib/types/explore";
-
-// Same CARTO Positron tiles and sepia treatment as CityMap.
-const CARTO_KEY = process.env.NEXT_PUBLIC_CARTO_BASEMAPS_KEY;
-const TILE_URL = `https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png${
-  CARTO_KEY ? `?key=${encodeURIComponent(CARTO_KEY)}` : ""
-}`;
-const ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
 
 export interface AdminMapPin {
   cafe: Cafe;
@@ -116,7 +109,7 @@ export function AdminMap({
   const initialView = useRef(initialMapView(pins)).current;
 
   return (
-    <div className="relative isolate h-full overflow-hidden rounded-card border-2 border-ink shadow-hard [&_.leaflet-container]:cursor-crosshair [&_.leaflet-tile-pane]:[filter:sepia(0.35)_saturate(0.85)_brightness(1.02)]">
+    <div className="relative isolate h-full overflow-hidden rounded-card border-2 border-ink shadow-hard [&_.leaflet-container]:cursor-crosshair">
       <MapContainer
         {...(initialView.kind === "bounds"
           ? { bounds: initialView.bounds, boundsOptions: { padding: [40, 40] } }
@@ -124,10 +117,12 @@ export function AdminMap({
         zoomControl={false}
         scrollWheelZoom={false}
         className="h-full w-full"
-        style={{ background: "#E6DCC5" }}
+        style={{ background: "#F7F3E8" }}
       >
-        <TileLayer url={TILE_URL} attribution={ATTRIBUTION} subdomains="abcd" />
+        {/* Same editorial basemap and print chrome as CityMap. */}
+        <EditorialBasemap />
         <ZoomControl position="bottomright" />
+        <MapChrome />
         <ClickToPlace onMapClick={onMapClick} />
         {pins.map((pin) => (
           <AdminPin

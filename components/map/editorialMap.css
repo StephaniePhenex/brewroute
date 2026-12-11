@@ -1,0 +1,12 @@
+/* Editorial basemap (Issue #34). Raster fallback only: the vector style is
+   repainted to Design.md tokens instead of filtered. */
+.editorial-raster {
+  filter: sepia(0.35) saturate(0.85) brightness(1.02);
+}
+
+/* Subtle paper grain over the map; multiply keeps pins and ink legible. */
+.editorial-grain {
+  opacity: 0.16;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.23 0 0 0 0 0.15 0 0 0 0 0.13 0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E");
+}

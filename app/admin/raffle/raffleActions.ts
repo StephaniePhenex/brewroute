@@ -6,16 +6,24 @@
 // Order: Clerk session (no query) → id and Zod checks (no query) → users.role
 // must be ADMIN (ensure_current_user, never a token claim) → reads with the
 // user-scoped client (RLS) → the one raffle write.
+import { drawWinners, verifyDraw } from "@/lib/raffleEngine";
+import { DatabaseError } from "@/lib/reviews/createReview";
 import type { ExplorerSession } from "@/lib/types/explore";
-import type {
-  RaffleConfigFieldErrors,
-  RaffleConfigInput,
+import { isGuid } from "@/lib/validations/cafe";
+import {
+  parseRaffleConfig,
+  type RaffleConfigFieldErrors,
+  type RaffleConfigInput,
 } from "@/app/admin/raffle/config";
-import type {
-  Participant,
-  RaffleSeason,
-  ReviewRow,
-  Ticket,
+import {
+  buildParticipants,
+  drawNotice,
+  eligiblePool,
+  ticketsFor,
+  type Participant,
+  type RaffleSeason,
+  type ReviewRow,
+  type Ticket,
 } from "@/app/admin/raffle/raffle";
 
 /** A computed draw: preview (not stored) or the published result. */
@@ -107,6 +115,228 @@ export const RAFFLE_MESSAGES = {
   failed: "Something went wrong. Try again.",
 } as const;
 
-export function createRaffleActions(_deps: RaffleDeps): RaffleActions {
-  throw new Error("not implemented");
+const forbidden = () => ({
+  status: 403 as const,
+  formError: RAFFLE_MESSAGES.forbidden,
+});
+const missing = () => ({
+  status: 404 as const,
+  formError: RAFFLE_MESSAGES.seasonMissing,
+});
+const locked = (): Locked => ({
+  status: 409,
+  formError: RAFFLE_MESSAGES.alreadyDrawn,
+});
+
+/** Thrown inside an action to return a result early. */
+class Stop {
+  constructor(readonly result: Denied | Locked) {}
+}
+
+export function createRaffleActions(deps: RaffleDeps): RaffleActions {
+  const log =
+    deps.logError ??
+    ((step: string, code: string | undefined) =>
+      console.error(`[raffle] ${step} failed`, code));
+  const logRun =
+    deps.logRun ?? ((event: string) => console.info(`[raffle] ${event}`));
+
+  /** Maps a thrown error to a result; logs the step and code only (A09). */
+  function fail(error: unknown, step: string): Denied | Locked {
+    if (error instanceof Stop) return error.result;
+    const code = error instanceof DatabaseError ? error.code : undefined;
+    log(step, code);
+    switch (code) {
+      case "PT409":
+        return locked();
+      case "42501":
+      case "PT403":
+        return forbidden();
+      case "PT404":
+      case "23503":
+        return missing();
+    }
+    return { status: 500, formError: RAFFLE_MESSAGES.failed };
+  }
+
+  /**
+   * Clerk session → GUID → users.role ADMIN → the season. Throws Stop with
+   * 403 / 404; the caller's catch turns it into the result.
+   */
+  async function authorize(
+    action: string,
+    seasonId: string
+  ): Promise<{ reader: RaffleReader; season: RaffleSeason }> {
+    const session = await deps.getSession();
+    if (session?.role !== "ADMIN") {
+      log(`${action}.authorize`, "forbidden");
+      throw new Stop(forbidden());
+    }
+    const reader = deps.getReader();
+    const season = await reader.getSeason(seasonId);
+    if (!season) throw new Stop(missing());
+    return { reader, season };
+  }
+
+  /** Signed-in and id checks that need no database work. */
+  async function precheck(seasonId: string): Promise<Denied | null> {
+    if (!(await deps.isSignedIn())) return forbidden();
+    if (!isGuid(seasonId)) return missing();
+    return null;
+  }
+
+  async function drawView(
+    reader: RaffleReader,
+    season: RaffleSeason,
+    pool: readonly string[],
+    winners: readonly string[]
+  ): Promise<DrawView> {
+    const names = await reader.listDisplayNames(winners);
+    return {
+      poolSize: pool.length,
+      winnerCount: season.winnerCount,
+      tickets: ticketsFor(season.name, winners, names),
+      notice: drawNotice(pool.length, season.winnerCount),
+    };
+  }
+
+  async function dashboard(
+    reader: RaffleReader,
+    season: RaffleSeason
+  ): Promise<RaffleDashboard> {
+    const reviews = await reader.listSeasonReviews(season.id);
+    const userIds = [...new Set(reviews.map((r) => r.userId))];
+    const names = await reader.listDisplayNames(userIds);
+    const drawn = season.raffleDrawnAt !== null;
+    return {
+      season,
+      participants: buildParticipants(
+        reviews,
+        names,
+        season,
+        drawn ? season.winners : []
+      ),
+      published: drawn
+        ? await drawView(reader, season, season.poolSnapshot, season.winners)
+        : null,
+    };
+  }
+
+  async function getDashboard(seasonId: string): Promise<DashboardResult> {
+    const denied = await precheck(seasonId);
+    if (denied) return denied;
+    let step = "getDashboard.read";
+    try {
+      const { reader, season } = await authorize("getDashboard", seasonId);
+      step = "getDashboard.reviews";
+      return { status: 200, dashboard: await dashboard(reader, season) };
+    } catch (error) {
+      const result = fail(error, step);
+      return result.status === 409 ? { ...result, status: 500 } : result;
+    }
+  }
+
+  async function previewRaffle(seasonId: string): Promise<PreviewRaffleResult> {
+    const denied = await precheck(seasonId);
+    if (denied) return denied;
+    try {
+      const { reader, season } = await authorize("previewRaffle", seasonId);
+      const pool = eligiblePool(
+        await reader.listSeasonReviews(seasonId),
+        season.minCheckins
+      );
+      const winners = drawWinners(pool, season.publicSeed, season.winnerCount);
+      return {
+        status: 200,
+        draw: await drawView(reader, season, pool, winners),
+      };
+    } catch (error) {
+      const result = fail(error, "previewRaffle.read");
+      return result.status === 409 ? { ...result, status: 500 } : result;
+    }
+  }
+
+  async function runRaffle(seasonId: string): Promise<RunRaffleResult> {
+    const denied = await precheck(seasonId);
+    if (denied) return denied;
+    let step = "runRaffle.read";
+    try {
+      const { reader, season } = await authorize("runRaffle", seasonId);
+      if (season.raffleDrawnAt !== null) return locked();
+
+      const pool = eligiblePool(
+        await reader.listSeasonReviews(seasonId),
+        season.minCheckins
+      );
+      const winners = drawWinners(pool, season.publicSeed, season.winnerCount);
+      step = "runRaffle.finalize";
+      const written = await deps.getWriter().finalize(seasonId, {
+        poolSnapshot: pool,
+        winners,
+        drawnAt: deps.now().toISOString(),
+      });
+      if (!written) return locked();
+      logRun(`raffle drawn: pool ${pool.length}, winners ${winners.length}`);
+
+      step = "runRaffle.reload";
+      const published = await reader.getSeason(seasonId);
+      if (!published) return missing();
+      return { status: 200, dashboard: await dashboard(reader, published) };
+    } catch (error) {
+      return fail(error, step);
+    }
+  }
+
+  async function verifyRaffle(seasonId: string): Promise<VerifyRaffleResult> {
+    const denied = await precheck(seasonId);
+    if (denied) return denied;
+    try {
+      const { reader, season } = await authorize("verifyRaffle", seasonId);
+      if (season.raffleDrawnAt === null) return { status: 200, drawn: false };
+      const { verified, expected } = verifyDraw({
+        poolSnapshot: season.poolSnapshot,
+        publicSeed: season.publicSeed,
+        winnerCount: season.winnerCount,
+        publishedWinners: season.winners,
+      });
+      const names = await reader.listDisplayNames(expected);
+      return {
+        status: 200,
+        drawn: true,
+        verified,
+        expected: ticketsFor(season.name, expected, names),
+      };
+    } catch (error) {
+      const result = fail(error, "verifyRaffle.read");
+      return result.status === 409 ? { ...result, status: 500 } : result;
+    }
+  }
+
+  async function updateRaffleConfig(
+    seasonId: string,
+    input: RaffleConfigInput
+  ): Promise<UpdateRaffleConfigResult> {
+    const denied = await precheck(seasonId);
+    if (denied) return denied;
+    const parsed = parseRaffleConfig(input);
+    if (!parsed.ok) return { status: 400, fieldErrors: parsed.fieldErrors };
+    let step = "updateRaffleConfig.read";
+    try {
+      const { season } = await authorize("updateRaffleConfig", seasonId);
+      if (season.raffleDrawnAt !== null) return locked();
+      step = "updateRaffleConfig.update";
+      const saved = await deps.getWriter().saveConfig(seasonId, parsed.data);
+      return saved ? { status: 200, season: saved } : missing();
+    } catch (error) {
+      return fail(error, step);
+    }
+  }
+
+  return {
+    getDashboard,
+    previewRaffle,
+    runRaffle,
+    verifyRaffle,
+    updateRaffleConfig,
+  };
 }

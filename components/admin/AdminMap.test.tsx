@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AdminMap } from "@/components/admin/AdminMap";
 import { MANAGED_CAFES } from "@/components/admin/fixtures";
@@ -27,7 +27,16 @@ describe("AdminMap", () => {
   it("keeps click-to-place coordinates (AC 2.1)", () => {
     const onMapClick = vi.fn();
     renderMap({ onMapClick });
-    expect(document.querySelector(".leaflet-container")).not.toBeNull();
+    // The print chrome sits over the map; a click must still reach Leaflet.
+    fireEvent.click(document.querySelector(".leaflet-container")!, {
+      clientX: 10,
+      clientY: 10,
+    });
+    expect(onMapClick).toHaveBeenCalledTimes(1);
+    const [latlng] = onMapClick.mock.calls[0];
+    expect(Object.keys(latlng).sort()).toEqual(["lat", "lng"]);
+    expect(Number.isFinite(latlng.lat)).toBe(true);
+    expect(Number.isFinite(latlng.lng)).toBe(true);
   });
 
   it("keeps café pins editable by keyboard", () => {

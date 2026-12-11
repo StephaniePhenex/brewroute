@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EDITORIAL,
   RASTER_FALLBACK_CLASS,
@@ -6,6 +6,7 @@ import {
   editorialPaint,
   hasWebGL,
   rasterTileUrl,
+  resetWebGLProbe,
   vectorStyleUrl,
   withCartoKey,
   type StyleLayerLike,
@@ -60,6 +61,8 @@ describe("CARTO URLs", () => {
 });
 
 describe("hasWebGL", () => {
+  beforeEach(() => resetWebGLProbe());
+
   it("is false in jsdom, which has no WebGL", () => {
     expect(hasWebGL()).toBe(false);
   });
@@ -87,6 +90,28 @@ describe("hasWebGL", () => {
   });
 });
 
+describe("hasWebGL probe reuse", () => {
+  beforeEach(() => resetWebGLProbe());
+
+  it("probes once, then releases the probe context", () => {
+    vi.stubGlobal("WebGLRenderingContext", function WebGLRenderingContext() {});
+    const loseContext = vi.fn();
+    const spy = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue({
+        getExtension: (name: string) =>
+          name === "WEBGL_lose_context" ? { loseContext } : null,
+      } as unknown as RenderingContext);
+    expect(hasWebGL()).toBe(true);
+    expect(hasWebGL()).toBe(true);
+    expect(hasWebGL()).toBe(true);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(loseContext).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("editorialPaint (Design.md tokens)", () => {
   it("paints the background and road surfaces warm paper", () => {
     expect(patch(layer("background", "background"))).toEqual({
@@ -101,6 +126,61 @@ describe("editorialPaint (Design.md tokens)", () => {
     expect(patch(layer("road_minor_case", "line", "roads"))).toMatchObject({
       "line-color": EDITORIAL.ink,
     });
+  });
+
+  it("paints only street layers paper with ink casing", () => {
+    for (const id of [
+      "road_service_fill",
+      "road_sec_fill_noramp",
+      "tunnel_minor_fill",
+      "bridge_mot_fill",
+    ]) {
+      expect(patch(layer(id, "line", "roads"))).toEqual({
+        "line-color": EDITORIAL.ground,
+      });
+    }
+    for (const id of [
+      "tunnel_trunk_case",
+      "bridge_pri_case",
+      "road_mot_case_ramp",
+    ]) {
+      expect(patch(layer(id, "line", "roads"))).toEqual({
+        "line-color": EDITORIAL.ink,
+      });
+    }
+  });
+
+  it("keeps rail lines visible as solid ink under a paper dash", () => {
+    for (const id of ["rail", "tunnel_rail"]) {
+      expect(patch(layer(id, "line", "roads"))).toEqual({
+        "line-color": EDITORIAL.ink,
+      });
+    }
+    for (const id of ["rail_dash", "tunnel_rail_dash"]) {
+      expect(patch(layer(id, "line", "roads"))).toEqual({
+        "line-color": EDITORIAL.ground,
+        "line-dasharray": [3, 3],
+      });
+    }
+  });
+
+  it("keeps footpaths and runways visible in ink, never paper", () => {
+    for (const id of [
+      "road_path",
+      "tunnel_path",
+      "bridge_path",
+      "road_path_areas",
+      "aeroway-runway",
+      "aeroway-taxiway",
+    ]) {
+      expect(patch(layer(id, "line", "roads"))).toEqual({
+        "line-color": EDITORIAL.ink,
+      });
+    }
+  });
+
+  it("leaves other lines in the roads layer alone", () => {
+    expect(editorialPaint(layer("ferry", "line", "roads"))).toEqual([]);
   });
 
   it("fills landuse and buildings parchment with 1px ink outlines", () => {

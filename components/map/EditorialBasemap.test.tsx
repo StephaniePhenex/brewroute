@@ -101,6 +101,27 @@ describe("EditorialBasemap with WebGL", () => {
     );
   });
 
+  it("falls back to raster on a style, tile or worker error before the first render", async () => {
+    webgl.on = true;
+    mapWith();
+    await waitFor(() => expect(plugin.glMap).toBeDefined());
+    const gl = plugin.glMap as { emit: (e: string) => void };
+    act(() => gl.emit("error"));
+    await waitFor(() =>
+      expect(document.querySelector(".editorial-raster")).not.toBeNull()
+    );
+  });
+
+  it("keeps the vector map on a transient error after it has rendered", async () => {
+    webgl.on = true;
+    mapWith();
+    await waitFor(() => expect(plugin.glMap).toBeDefined());
+    const gl = plugin.glMap as { emit: (e: string) => void };
+    act(() => gl.emit("idle"));
+    act(() => gl.emit("error"));
+    expect(document.querySelector(".editorial-raster")).toBeNull();
+  });
+
   it("falls back to raster when the vector layer cannot start", async () => {
     webgl.on = true;
     plugin.fail = true;

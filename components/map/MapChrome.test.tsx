@@ -1,5 +1,6 @@
-import { render, screen } from "@testing-library/react";
-import { MapContainer } from "react-leaflet";
+import { act, render, screen } from "@testing-library/react";
+import type L from "leaflet";
+import { MapContainer, useMap } from "react-leaflet";
 import { describe, expect, it } from "vitest";
 import {
   CompassRose,
@@ -52,6 +53,32 @@ describe("MapChrome", () => {
     expect(screen.getByText("500 M")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /Compass/ })).toBeInTheDocument();
     expect(document.querySelector("[data-paper-grain]")).not.toBeNull();
+  });
+
+  it("rescales the bar when the map zooms", () => {
+    let map: L.Map | undefined;
+    function GrabMap() {
+      map = useMap();
+      return null;
+    }
+    render(
+      <MapContainer center={[49.2827, -123.1207]} zoom={15}>
+        <GrabMap />
+        <MapChrome />
+      </MapContainer>
+    );
+    expect(screen.getByText("500 M")).toBeInTheDocument();
+    act(() => {
+      map!.setZoom(16, { animate: false });
+    });
+    expect(screen.getByText("200 M")).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "Scale: 200 metres" })
+    ).toBeInTheDocument();
+    act(() => {
+      map!.setZoom(10, { animate: false });
+    });
+    expect(screen.getByText(/ KM$/)).toBeInTheDocument();
   });
 
   it("never intercepts pointer events (pins, AC 2.1 clicks, AC 7.5 routes)", () => {

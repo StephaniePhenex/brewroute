@@ -220,6 +220,14 @@ export type Database = {
     };
     Functions: {
       activate_season: { Args: { p_season_id: string }; Returns: undefined };
+      consume_rate_limit: {
+        Args: { p_bucket: string };
+        Returns: {
+          allowed: boolean;
+          remaining: number;
+          retry_after_seconds: number;
+        }[];
+      };
       ensure_current_user: {
         Args: { p_display_name?: string };
         Returns: {

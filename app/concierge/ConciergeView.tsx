@@ -112,6 +112,7 @@ export function ConciergeView({
         active="CONCIERGE"
         counter={counter}
         onSignOut={session ? handleSignOut : undefined}
+        isAdmin={session?.role === "ADMIN"}
       />
       <PavementStrip />
 

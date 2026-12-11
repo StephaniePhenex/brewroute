@@ -162,6 +162,7 @@ export function ExploreView({
         active="EXPLORE"
         counter={stampCounter(session, stampedIds.size, live.length)}
         onSignOut={session ? handleSignOut : undefined}
+        isAdmin={session?.role === "ADMIN"}
         signingOut={signingOut}
         signOutError={signOutError}
       />

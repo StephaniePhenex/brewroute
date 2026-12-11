@@ -47,12 +47,31 @@ export function withCartoKey(url: string, key: string | undefined): string {
   return parsed.href;
 }
 
-/** MapLibre needs WebGL; jsdom and some older browsers have none. */
+let webGLSupported: boolean | undefined;
+
+/**
+ * MapLibre needs WebGL; jsdom and some older browsers have none. Probed once
+ * per page: browsers cap live WebGL contexts (~16), so the probe context is
+ * released and every later mount (and StrictMode's double render) reuses it.
+ */
 export function hasWebGL(): boolean {
+  webGLSupported ??= probeWebGL();
+  return webGLSupported;
+}
+
+/** Test hook: forget the cached probe result. */
+export function resetWebGLProbe(): void {
+  webGLSupported = undefined;
+}
+
+function probeWebGL(): boolean {
   if (typeof WebGLRenderingContext === "undefined") return false;
   try {
     const canvas = document.createElement("canvas");
-    return Boolean(canvas.getContext("webgl2") ?? canvas.getContext("webgl"));
+    const gl = canvas.getContext("webgl2") ?? canvas.getContext("webgl");
+    if (!gl) return false;
+    gl.getExtension?.("WEBGL_lose_context")?.loseContext();
+    return true;
   } catch {
     return false;
   }
@@ -64,15 +83,24 @@ export interface StyleLayerLike {
   "source-layer"?: string;
 }
 
-type PaintPatch = Array<[property: string, value: string]>;
+type PaintValue = string | number[];
+type PaintPatch = Array<[property: string, value: PaintValue]>;
 
 const isWater = (l: StyleLayerLike) =>
   l["source-layer"] === "water" || /^water/.test(l.id);
 const isPark = (l: StyleLayerLike) => /^(park|landcover)/.test(l.id);
-const isRoad = (l: StyleLayerLike) =>
-  l["source-layer"] === "transportation" ||
-  l["source-layer"] === "roads" ||
-  /^(road|tunnel|bridge)_/.test(l.id);
+// Voyager puts every transport line in source-layer "roads", so match by id:
+// only motor/street roads get the paper fill + ink casing. Rail, paths and
+// runways have no casing and would vanish if painted paper on paper.
+const isStreet = (l: StyleLayerLike) =>
+  /^(road|tunnel|bridge)_(service|minor|sec|pri|trunk|mot)_/.test(l.id);
+const isRail = (l: StyleLayerLike) => /^(tunnel_)?rail$/.test(l.id);
+const isRailDash = (l: StyleLayerLike) => /^(tunnel_)?rail_dash$/.test(l.id);
+const isPathOrRunway = (l: StyleLayerLike) =>
+  /(^|_)path(_|$)/.test(l.id) || /^aeroway-(runway|taxiway)$/.test(l.id);
+
+/** Paper dashes over a solid ink rail line: the classic railway hatching. */
+const RAIL_DASH = [3, 3];
 
 /** Paint properties that repaint one voyager layer to the palette. */
 export function editorialPaint(layer: StyleLayerLike): PaintPatch {
@@ -86,13 +114,20 @@ export function editorialPaint(layer: StyleLayerLike): PaintPatch {
       ];
     case "line":
       if (isWater(layer)) return [["line-color", EDITORIAL.water]];
-      if (isRoad(layer))
+      if (isStreet(layer))
         return [
           [
             "line-color",
-            /case/.test(layer.id) ? EDITORIAL.ink : EDITORIAL.ground,
+            /_case/.test(layer.id) ? EDITORIAL.ink : EDITORIAL.ground,
           ],
         ];
+      if (isRailDash(layer))
+        return [
+          ["line-color", EDITORIAL.ground],
+          ["line-dasharray", RAIL_DASH],
+        ];
+      if (isRail(layer) || isPathOrRunway(layer))
+        return [["line-color", EDITORIAL.ink]];
       return [];
     case "fill":
       if (isWater(layer))
@@ -114,7 +149,7 @@ export function editorialPaint(layer: StyleLayerLike): PaintPatch {
 
 export interface PaintableMap {
   getStyle(): { layers?: StyleLayerLike[] } | undefined;
-  setPaintProperty(layerId: string, property: string, value: string): void;
+  setPaintProperty(layerId: string, property: string, value: PaintValue): void;
 }
 
 /** Repaints every known layer; runs on each `style.load`. */

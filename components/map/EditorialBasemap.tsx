@@ -41,6 +41,17 @@ function VectorBasemap({ onFail }: { onFail: () => void }) {
         const gl = layer.getMaplibreMap();
         gl.on("style.load", () => applyEditorialStyle(gl));
         if (gl.isStyleLoaded()) applyEditorialStyle(gl);
+        // A rejected key, unreachable style, failed tile or missing worker
+        // never throws; MapLibre emits "error" and would leave a blank
+        // paper frame. Fall back until the first full render ("idle");
+        // after that, errors are transient tile misses on a working map.
+        let rendered = false;
+        gl.on("idle", () => {
+          rendered = true;
+        });
+        gl.on("error", () => {
+          if (!rendered && !cancelled) onFail();
+        });
       })
       .catch(() => {
         if (layer) map.removeLayer(layer);

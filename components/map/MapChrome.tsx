@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMap, useMapEvents } from "react-leaflet";
 import { scaleFor, type Scale } from "@/components/map/scaleBar";
 
@@ -103,12 +103,15 @@ export function PaperGrain() {
 
 function useScale(): Scale {
   const map = useMap();
-  const read = () => scaleFor(map.getCenter().lat, map.getZoom());
-  const [scale, setScale] = useState(read);
-  useMapEvents({
-    zoomend: () => setScale(read()),
-    moveend: () => setScale(read()),
+  const [scale, setScale] = useState(() =>
+    scaleFor(map.getCenter().lat, map.getZoom())
+  );
+  // Stable handlers (as in ClickToPlace) so listeners bind once, not per render.
+  const handlers = useRef({
+    zoomend: () => setScale(scaleFor(map.getCenter().lat, map.getZoom())),
+    moveend: () => setScale(scaleFor(map.getCenter().lat, map.getZoom())),
   });
+  useMapEvents(handlers.current);
   return scale;
 }
 

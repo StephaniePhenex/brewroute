@@ -55,3 +55,6 @@ test-results/
 
 # Strict TDD RED-phase opt-out for the Stop hook
 /.claude/.red-phase
+
+# MapLibre worker copied on postinstall (scripts/copy-maplibre-worker.mjs)
+/public/vendor/

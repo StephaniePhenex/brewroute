@@ -62,7 +62,12 @@ function assertDisposableDatabase(): void {
   }
 }
 
-function requireOptIn(): void {
+/**
+ * Guard for any journey that needs a real Clerk instance. Skips with a reason
+ * unless E2E_SIGNED_IN=1; once opted in, a missing secret or a non-disposable
+ * database fails the run instead of skipping it.
+ */
+export function requireOptIn(): void {
   test.skip(process.env.E2E_SIGNED_IN !== "1", NOT_OPTED_IN);
   required("CLERK_SECRET_KEY");
   assertDisposableDatabase();

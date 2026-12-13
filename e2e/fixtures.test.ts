@@ -73,7 +73,7 @@ describe("e2e/auth-redirect.spec.ts", () => {
     const { readFileSync } = await import("node:fs");
     const source = readFileSync("e2e/auth-redirect.spec.ts", "utf8");
     expect(source).toMatch(
-      /test\(\s*"the sign-in page offers Google[^"]*",\s*async \(\{\s*page\s*\}\) => \{\s*requireOptIn\(\);/
+      /test\(\s*"the sign-in page offers Google[^"]*",\s*async \(\{\s*page,?\s*\}\) => \{\s*requireOptIn\(\);/
     );
   });
 });

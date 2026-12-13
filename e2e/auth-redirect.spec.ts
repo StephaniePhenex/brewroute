@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { PUBLIC } from "./fixtures";
+import { PUBLIC, requireOptIn } from "./fixtures";
 
 // AC 5.1 / AC 6.4 / docs/ARCHITECTURE.md §1: a request without a session to a
 // protected path gets an explicit 302 (not Next's default 307) to
@@ -45,10 +45,12 @@ test(
 );
 
 // Needs a real Clerk instance: the sign-in widget comes from Clerk's script,
-// which placeholder keys cannot load. Runs in the full E2E job only.
+// which placeholder keys cannot load. Opt-in like the signed-in journeys, so
+// the @public job (placeholder keys) skips it with a reason instead of failing.
 test("the sign-in page offers Google and returns to the requested view", async ({
   page,
 }) => {
+  requireOptIn();
   await page.goto("/stamp");
   await expect(page).toHaveURL(/\/sign-in\?redirect_url=%2Fstamp/);
   await expect(page.getByRole("button", { name: /google/i })).toBeVisible();

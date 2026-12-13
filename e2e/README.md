@@ -1,14 +1,14 @@
 # BrewRoute E2E (Playwright, Issue #10)
 
-| Journey (CLAUDE.md §4)                   | Spec                                            | Tier                             |
-| :--------------------------------------- | :---------------------------------------------- | :------------------------------- |
-| OAuth `302` (signed out)                 | `auth-redirect.spec.ts`                         | `@public`                        |
-| Public EXPLORE `200`, locked storefronts | `auth-redirect.spec.ts`, `stamp-unlock.spec.ts` | `@public`                        |
-| Sign-in page offers Google               | `auth-redirect.spec.ts`                         | needs a real Clerk instance      |
-| Stamp unlock (`201`, colour unlock)      | `stamp-unlock.spec.ts`                          | signed in (USER)                 |
-| Archive Season filter + `N results`      | `archive-filter.spec.ts`                        | signed in (USER)                 |
-| Admin `403` for USER, `200` for ADMIN    | `admin-access.spec.ts`                          | signed in (USER, optional ADMIN) |
-| Raffle `409`                             | `raffle-lock.spec.ts`                           | skipped until Issue #12 merges   |
+| Journey (CLAUDE.md §4)                   | Spec                                            | Tier                                         |
+| :--------------------------------------- | :---------------------------------------------- | :------------------------------------------- |
+| OAuth `302` (signed out)                 | `auth-redirect.spec.ts`                         | `@public`                                    |
+| Public EXPLORE `200`, locked storefronts | `auth-redirect.spec.ts`, `stamp-unlock.spec.ts` | `@public`                                    |
+| Sign-in page offers Google               | `auth-redirect.spec.ts`                         | opt-in (`requireOptIn`): real Clerk instance |
+| Stamp unlock (`201`, colour unlock)      | `stamp-unlock.spec.ts`                          | signed in (USER)                             |
+| Archive Season filter + `N results`      | `archive-filter.spec.ts`                        | signed in (USER)                             |
+| Admin `403` for USER, `200` for ADMIN    | `admin-access.spec.ts`                          | signed in (USER, optional ADMIN)             |
+| Raffle `409`                             | `raffle-lock.spec.ts`                           | skipped until Issue #12 merges               |
 
 ## Public tier (no accounts, no secrets)
 

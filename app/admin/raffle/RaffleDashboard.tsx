@@ -1,7 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { SeasonBadge } from "@/components/admin/SeasonBadge";
 import { Toast } from "@/components/admin/Toast";
 import type { ToastMessage } from "@/components/admin/contracts";
@@ -76,6 +83,89 @@ function DrawSummary({ draw }: { draw: DrawView }) {
   );
 }
 
+/**
+ * Asks before Run publishes, because the draw is permanent (AC 3.2, 3.6).
+ * Same pattern as NewSeasonModal: scrim, aria-modal, Escape closes. Focus
+ * starts on Cancel, the safe choice.
+ */
+function ConfirmRun({
+  pending,
+  onCancel,
+  onConfirm,
+}: {
+  pending: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const id = useId();
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const cancel = useRef(onCancel);
+  cancel.current = onCancel;
+  const busy = useRef(pending);
+  busy.current = pending;
+
+  useEffect(() => {
+    cancelRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busy.current) cancel.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  return (
+    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4">
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-[rgba(43,27,23,0.35)]"
+        onClick={() => !pending && onCancel()}
+      />
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={`${id}-title`}
+        aria-describedby={`${id}-desc`}
+        className="relative w-full max-w-md rounded-drawer border-2 border-ink bg-paper shadow-hard-lg"
+      >
+        <header className="rounded-t-drawer border-b-2 border-ink bg-pink px-6 py-4">
+          <h2
+            id={`${id}-title`}
+            className="font-display text-xl font-bold text-burg"
+          >
+            Publish the raffle results?
+          </h2>
+        </header>
+        <div className="flex flex-col gap-4 px-6 py-5">
+          <p id={`${id}-desc`} className="font-serif text-base text-ink">
+            This can&apos;t be undone. It publishes the winners, the pool
+            snapshot and the draw time. The seed, winner count and min check-ins
+            lock, and the raffle can&apos;t be drawn again.
+          </p>
+          <div className="flex flex-wrap justify-end gap-3">
+            <button
+              ref={cancelRef}
+              type="button"
+              disabled={pending}
+              onClick={onCancel}
+              className={`${BUTTON} bg-paper text-burg`}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={onConfirm}
+              className={`${BUTTON} bg-burg text-pink`}
+            >
+              {pending ? "Publishing…" : "Publish winners"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function RaffleDashboard({
   seasons,
   dashboard: initial,
@@ -92,6 +182,11 @@ export function RaffleDashboard({
   const [banner, setBanner] = useState<Banner>(null);
   const [audit, setAudit] = useState<Audit>(null);
   const [pending, setPending] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  // Set synchronously, so a double click can't start two runs before the
+  // disabled state renders.
+  const publishing = useRef(false);
+  const unsavedId = useId();
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const dismissToast = useCallback(() => setToast(null), []);
 
@@ -126,6 +221,12 @@ export function RaffleDashboard({
 
   const { season, participants, published } = dashboard;
   const drawn = season.raffleDrawnAt !== null;
+  // Preview and Run read the saved settings, so edits must be saved first.
+  const unsaved =
+    !drawn &&
+    (form.minCheckins !== String(season.minCheckins) ||
+      form.winnerCount !== String(season.winnerCount) ||
+      form.publicSeed !== season.publicSeed);
 
   async function run<T extends { status: number }>(
     call: () => Promise<T>,
@@ -158,6 +259,12 @@ export function RaffleDashboard({
       (ok) => {
         if ("season" in ok) {
           setDashboard({ ...dashboard!, season: ok.season });
+          // Show the values as saved (the server may have cleaned them).
+          setForm({
+            minCheckins: String(ok.season.minCheckins),
+            winnerCount: String(ok.season.winnerCount),
+            publicSeed: ok.season.publicSeed,
+          });
           setPreview(null);
           setToast({ status: 200, message: "Raffle config saved." });
         }
@@ -165,6 +272,25 @@ export function RaffleDashboard({
     );
     if (result.status === 400 && "fieldErrors" in result) {
       setFieldErrors(result.fieldErrors);
+    }
+  }
+
+  async function publish() {
+    if (publishing.current) return;
+    publishing.current = true;
+    try {
+      await run(
+        () => actions.runRaffle(season.id),
+        (ok) => {
+          if (!("dashboard" in ok)) return;
+          setDashboard(ok.dashboard);
+          setPreview(null);
+          setToast({ status: 200, message: "Raffle published." });
+        }
+      );
+    } finally {
+      publishing.current = false;
+      setConfirming(false);
     }
   }
 
@@ -244,7 +370,8 @@ export function RaffleDashboard({
               </button>
               <button
                 type="button"
-                disabled={pending}
+                disabled={pending || unsaved}
+                aria-describedby={unsaved ? unsavedId : undefined}
                 onClick={() =>
                   run(
                     () => actions.previewRaffle(season.id),
@@ -257,23 +384,19 @@ export function RaffleDashboard({
               </button>
               <button
                 type="button"
-                disabled={pending}
-                onClick={() =>
-                  run(
-                    () => actions.runRaffle(season.id),
-                    (ok) => {
-                      if (!("dashboard" in ok)) return;
-                      setDashboard(ok.dashboard);
-                      setPreview(null);
-                      setToast({ status: 200, message: "Raffle published." });
-                    }
-                  )
-                }
+                disabled={pending || unsaved}
+                aria-describedby={unsaved ? unsavedId : undefined}
+                onClick={() => setConfirming(true)}
                 className={`${BUTTON} bg-burg text-pink`}
               >
                 Run transparent raffle
               </button>
             </div>
+            {unsaved && (
+              <p id={unsavedId} className="font-serif text-sm italic text-burg">
+                Save the config first: Preview and Run use the saved settings.
+              </p>
+            )}
           </form>
         </section>
 
@@ -406,6 +529,14 @@ export function RaffleDashboard({
           ))}
         </tbody>
       </table>
+
+      {confirming && (
+        <ConfirmRun
+          pending={pending}
+          onCancel={() => setConfirming(false)}
+          onConfirm={publish}
+        />
+      )}
 
       <Toast toast={toast} onDismiss={dismissToast} />
     </main>

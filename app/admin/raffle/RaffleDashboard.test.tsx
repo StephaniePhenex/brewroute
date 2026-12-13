@@ -95,6 +95,19 @@ function renderDesk(dashboard: Dashboard | null, desk = actions()) {
   return desk;
 }
 
+/** Opens the Run confirmation and confirms it. */
+async function confirmRun() {
+  await userEvent.click(
+    screen.getByRole("button", { name: "Run transparent raffle" })
+  );
+  const dialog = screen.getByRole("alertdialog", {
+    name: "Publish the raffle results?",
+  });
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "Publish winners" })
+  );
+}
+
 describe("RaffleDashboard participants (AC 3.1)", () => {
   it("shows reviews, unique cafés with repeat visits, and status", () => {
     renderDesk(DASHBOARD);
@@ -148,9 +161,7 @@ describe("RaffleDashboard run (AC 3.5, 3.6)", () => {
           .mockResolvedValue({ status: 200, dashboard: drawnDashboard() }),
       })
     );
-    await userEvent.click(
-      screen.getByRole("button", { name: "Run transparent raffle" })
-    );
+    await confirmRun();
     expect(desk.runRaffle).toHaveBeenCalledWith(SEASON.id);
     const tickets = screen.getByRole("list", { name: "Winner tickets" });
     expect(within(tickets).getByText("BR-AUTUMN-CRAWL-001")).toBeVisible();
@@ -167,9 +178,7 @@ describe("RaffleDashboard run (AC 3.5, 3.6)", () => {
         }),
       })
     );
-    await userEvent.click(
-      screen.getByRole("button", { name: "Run transparent raffle" })
-    );
+    await confirmRun();
     expect(screen.getByRole("alert")).toHaveTextContent("409");
     expect(screen.getByRole("alert")).toHaveTextContent("already been drawn");
   });
@@ -242,5 +251,102 @@ describe("RaffleDashboard config (AC 3.2)", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Save config" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Locked.");
+  });
+});
+
+describe("RaffleDashboard run confirmation (Issue #12 review)", () => {
+  it("asks before publishing and explains that it is permanent", async () => {
+    const desk = renderDesk(DASHBOARD);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Run transparent raffle" })
+    );
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Publish the raffle results?",
+    });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).toHaveAccessibleDescription(/can't be undone/i);
+    expect(dialog).toHaveTextContent(/seed, winner count and min check-ins/i);
+    // The safe choice has focus.
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" })
+    ).toHaveFocus();
+    expect(desk.runRaffle).not.toHaveBeenCalled();
+  });
+
+  it("closes on Cancel or Escape without publishing", async () => {
+    const desk = renderDesk(DASHBOARD);
+    const runButton = screen.getByRole("button", {
+      name: "Run transparent raffle",
+    });
+    await userEvent.click(runButton);
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await userEvent.click(runButton);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(desk.runRaffle).not.toHaveBeenCalled();
+  });
+
+  it("shows a loading state and publishes only once on a double click", async () => {
+    let resolve: (value: unknown) => void = () => {};
+    const runRaffle = vi.fn(
+      () => new Promise((r) => (resolve = r))
+    ) as unknown as RaffleDeskActions["runRaffle"];
+    renderDesk(DASHBOARD, actions({ runRaffle }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Run transparent raffle" })
+    );
+    const publish = screen.getByRole("button", { name: "Publish winners" });
+    await userEvent.dblClick(publish);
+    expect(runRaffle).toHaveBeenCalledTimes(1);
+    const busy = screen.getByRole("button", { name: "Publishing…" });
+    expect(busy).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+
+    resolve({ status: 200, dashboard: drawnDashboard() });
+    expect(
+      await screen.findByRole("list", { name: "Winner tickets" })
+    ).toBeVisible();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(runRaffle).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("RaffleDashboard unsaved config (Issue #12 review)", () => {
+  it("disables Preview and Run while edits are unsaved, and says why", async () => {
+    renderDesk(DASHBOARD);
+    const seed = screen.getByLabelText("Public seed");
+    await userEvent.type(seed, "-X");
+    const preview = screen.getByRole("button", { name: "Preview draw" });
+    const runButton = screen.getByRole("button", {
+      name: "Run transparent raffle",
+    });
+    expect(preview).toBeDisabled();
+    expect(runButton).toBeDisabled();
+    expect(preview).toHaveAccessibleDescription(
+      /save the config first: preview and run use the saved settings/i
+    );
+
+    // Undoing the edit re-enables both.
+    await userEvent.type(seed, "{Backspace}{Backspace}");
+    expect(preview).toBeEnabled();
+    expect(runButton).toBeEnabled();
+  });
+
+  it("enables Preview again once the edit is saved", async () => {
+    const updateRaffleConfig = vi.fn().mockResolvedValue({
+      status: 200,
+      season: { ...SEASON, winnerCount: 5 },
+    });
+    const desk = renderDesk(DASHBOARD, actions({ updateRaffleConfig }));
+    const winners = screen.getByLabelText("Winners");
+    await userEvent.clear(winners);
+    await userEvent.type(winners, "5");
+    expect(screen.getByRole("button", { name: "Preview draw" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Save config" }));
+    const preview = screen.getByRole("button", { name: "Preview draw" });
+    expect(preview).toBeEnabled();
+    await userEvent.click(preview);
+    expect(desk.previewRaffle).toHaveBeenCalledWith(SEASON.id);
   });
 });

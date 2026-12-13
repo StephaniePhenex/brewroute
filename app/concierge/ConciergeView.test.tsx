@@ -280,6 +280,21 @@ describe("planner — server results", () => {
     );
   });
 
+  it("shows the 429 rate-limit message in the alert (Issue #31)", async () => {
+    renderView({
+      onPlan: vi.fn(async () => ({
+        status: 429 as const,
+        formError:
+          "You've planned a lot of routes. Try again in about 4 minutes.",
+      })),
+    });
+    await submit();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Try again in about 4 minutes."
+    );
+    expect(screen.queryByRole("log")).toBeNull();
+  });
+
   it("follows a 302 to sign-in", async () => {
     const { onRedirect } = renderView({
       onPlan: vi.fn(async () => ({

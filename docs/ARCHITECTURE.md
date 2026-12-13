@@ -177,7 +177,7 @@ RLS is on for all four tables. Supabase's default table grants are revoked; only
 | `signOut` | session | `200` | — |
 | `getExplore` | public | `200` cafés, averages, stamp overlay | — |
 | `listReviews` | public | `200` newest first; optional season | — |
-| `planRoute` | USER | `200` itinerary + tool log | `400` budget or mode; `302` if signed out |
+| `planRoute` | USER | `200` itinerary + tool log | `400` budget or mode; `302` if signed out; `429` over the per-user plan limit |
 
 **Zod boundaries**
 
@@ -241,7 +241,15 @@ Only the step name and the code are logged.
 
 Wiring (`app/concierge/actions.ts`): the data source and season lookup (`lib/concierge/supabaseSource.ts`) use the caller's Clerk-token client. The narrator (`lib/concierge/claudeNarrator.ts`) calls Claude Opus 5.5 at low effort with default refusal fallbacks, gets the explorer's prompt as JSON data, and has no tools. It runs only when the server-only `ANTHROPIC_API_KEY` is set.
 
-Order (`lib/concierge/planRoute.ts`): Clerk session (`302` → `/sign-in?redirect_url=%2Fconcierge`) → Zod (`400`) → active season (`400` with `formError` when none) → tools → narrator. Database failures are `500`; the server logs only the step and error code.
+Order (`lib/concierge/planRoute.ts`): Clerk session (`302` → `/sign-in?redirect_url=%2Fconcierge`) → Zod (`400`) → rate limit (`429`) → active season (`400` with `formError` when none) → tools → narrator. Database failures are `500`; the server logs only the step and error code.
+
+**Rate limit (Issue #31).** Each plan spends one call from a per-user budget that holds across serverless instances, so a script can't loop the action into Claude spend or database load.
+
+- **Storage:** `private.rate_limits` keeps one fixed-window counter per (`users.id`, bucket). `private.rate_limit_buckets` holds the limits; `concierge_plan` is **10 plans per user per 600 s**. Change a limit with a new migration. Both tables have RLS on and no grants for `anon`, `authenticated` or `service_role`.
+- **RPC:** `public.consume_rate_limit(p_bucket)` returns `(allowed, remaining, retry_after_seconds)`. It is `security definer` with an empty `search_path` and `EXECUTE` for `authenticated` only. Identity comes only from `private.current_user_id()`, and it has no user-id parameter. It increments with one `INSERT … ON CONFLICT DO UPDATE`, so concurrent calls count exactly. Denied calls stop counting at `max + 1` and don't extend the window. Errors: `42501` with no `users` row (or anon), `22023` for an unknown bucket.
+- **Wiring:** `planRouteAction` ensures the `users` row with `ensure_current_user` (the same `getExplorerSession` as EXPLORE), then calls `consumeConciergeRateLimit` (`lib/concierge/supabaseSource.ts`) with the caller's Clerk-token client. `planRoute` calls the injected `consumeRateLimit()` after Zod and before the season lookup, any tool query and the Claude call.
+- **Denied:** `429 { formError }`, "You've planned a lot of routes. Try again in about N minutes", with N = `ceil(retry_after_seconds / 60)` (at least 1). `ConciergeView` shows it in the form alert. The server logs only `rateLimit` and `429`; no user ids, prompts or tokens.
+- **Limiter error:** the route is still planned, but narration is skipped (`narrative: null`). The reads are ones RLS already allows, and an outage can't turn into unlimited Claude spend. The server logs `rateLimit` and the error code.
 
 ```ts
 interface ConciergeDataSource { // user-scoped client, read-only, RLS applies

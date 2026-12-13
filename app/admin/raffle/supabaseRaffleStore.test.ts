@@ -67,6 +67,13 @@ function fakeClient(...results: Result[]) {
 
 const names = (calls: unknown[][]) => calls.map((c) => c[0]);
 
+/** The configuration a draw was computed with (read before finalize). */
+const DRAWN_WITH = {
+  minCheckins: 2,
+  winnerCount: 1,
+  publicSeed: "AUTUMN-CRAWL-2026",
+};
+
 describe("createSupabaseRaffleReader", () => {
   it("reads the season row and maps it", async () => {
     const { client, calls } = fakeClient({ data: SEASON_ROW, error: null });
@@ -177,11 +184,15 @@ describe("createSupabaseRaffleWriter", () => {
       user.client,
       () => service.client
     );
-    const ok = await writer.finalize(SEASON_ID, {
-      poolSnapshot: ["a", "b"],
-      winners: ["b"],
-      drawnAt: "2026-12-11T12:00:00.000Z",
-    });
+    const ok = await writer.finalize(
+      SEASON_ID,
+      {
+        poolSnapshot: ["a", "b"],
+        winners: ["b"],
+        drawnAt: "2026-12-11T12:00:00.000Z",
+      },
+      DRAWN_WITH
+    );
     expect(ok).toBe(true);
     expect(service.calls).toContainEqual([
       "update",
@@ -193,22 +204,34 @@ describe("createSupabaseRaffleWriter", () => {
     ]);
     expect(service.calls).toContainEqual(["eq", "id", SEASON_ID]);
     expect(service.calls).toContainEqual(["is", "raffle_drawn_at", null]);
+    // Optimistic concurrency: only the configuration the draw used.
+    expect(service.calls).toContainEqual(["eq", "min_checkins", 2]);
+    expect(service.calls).toContainEqual(["eq", "winner_count", 1]);
+    expect(service.calls).toContainEqual([
+      "eq",
+      "public_seed",
+      "AUTUMN-CRAWL-2026",
+    ]);
     expect(names(service.calls)).not.toContain("delete");
     expect(names(user.calls)).not.toContain("update");
   });
 
-  it("reports false when no row was updated (a concurrent run won)", async () => {
+  it("reports false when no row was updated (a concurrent run or config change)", async () => {
     const service = fakeClient({ data: [], error: null });
     const writer = createSupabaseRaffleWriter(
       fakeClient().client,
       () => service.client
     );
     expect(
-      await writer.finalize(SEASON_ID, {
-        poolSnapshot: [],
-        winners: [],
-        drawnAt: "2026-12-11T12:00:00.000Z",
-      })
+      await writer.finalize(
+        SEASON_ID,
+        {
+          poolSnapshot: [],
+          winners: [],
+          drawnAt: "2026-12-11T12:00:00.000Z",
+        },
+        DRAWN_WITH
+      )
     ).toBe(false);
   });
 
@@ -222,11 +245,15 @@ describe("createSupabaseRaffleWriter", () => {
       () => service.client
     );
     await expect(
-      writer.finalize(SEASON_ID, {
-        poolSnapshot: [],
-        winners: [],
-        drawnAt: "2026-12-11T12:00:00.000Z",
-      })
+      writer.finalize(
+        SEASON_ID,
+        {
+          poolSnapshot: [],
+          winners: [],
+          drawnAt: "2026-12-11T12:00:00.000Z",
+        },
+        DRAWN_WITH
+      )
     ).rejects.toEqual(new DatabaseError("PT409", "locked"));
   });
 });

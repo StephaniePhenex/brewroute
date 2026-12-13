@@ -91,7 +91,8 @@ export interface RaffleWriter {
    */
   finalize(
     seasonId: string,
-    result: { poolSnapshot: string[]; winners: string[]; drawnAt: string }
+    result: { poolSnapshot: string[]; winners: string[]; drawnAt: string },
+    drawnWith?: RaffleConfigInput
   ): Promise<boolean>;
 }
 
@@ -112,6 +113,8 @@ export const RAFFLE_MESSAGES = {
   seasonMissing: "That season doesn't exist.",
   alreadyDrawn:
     "This raffle has already been drawn. Published results can't change.",
+  configChanged:
+    "The raffle settings changed while drawing, so nothing was published. Check them and run again.",
   failed: "Something went wrong. Try again.",
 } as const;
 

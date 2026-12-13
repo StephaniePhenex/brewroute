@@ -6,6 +6,7 @@ import {
   type RaffleReader,
   type RaffleWriter,
 } from "@/app/admin/raffle/raffleActions";
+import type { RaffleConfigInput } from "@/app/admin/raffle/config";
 import type { RaffleSeason, ReviewRow } from "@/app/admin/raffle/raffle";
 import { drawWinners } from "@/lib/raffleEngine";
 import { DatabaseError } from "@/lib/reviews/createReview";
@@ -246,11 +247,16 @@ describe("runRaffle (AC 3.5, 3.6)", () => {
     const result = await createRaffleActions(h.deps).runRaffle(SEASON_ID);
 
     expect(h.writer.finalize).toHaveBeenCalledTimes(1);
-    expect(h.writer.finalize).toHaveBeenCalledWith(SEASON_ID, {
-      poolSnapshot: POOL,
-      winners: drawWinners(POOL, "AUTUMN-CRAWL-2026", 2),
-      drawnAt: NOW.toISOString(),
-    });
+    expect(h.writer.finalize).toHaveBeenCalledWith(
+      SEASON_ID,
+      {
+        poolSnapshot: POOL,
+        winners: drawWinners(POOL, "AUTUMN-CRAWL-2026", 2),
+        drawnAt: NOW.toISOString(),
+      },
+      // Optimistic concurrency: finalize only matches the config drawn with.
+      { minCheckins: 2, winnerCount: 2, publicSeed: "AUTUMN-CRAWL-2026" }
+    );
     expect(result.status).toBe(200);
     if (result.status !== 200) return;
     expect(result.dashboard.published?.tickets[0].code).toBe(
@@ -278,9 +284,71 @@ describe("runRaffle (AC 3.5, 3.6)", () => {
   it("returns 409 when a concurrent run finalized first (0 rows)", async () => {
     const h = harness();
     h.writer.finalize.mockResolvedValue(false);
-    expect(
-      (await createRaffleActions(h.deps).runRaffle(SEASON_ID)).status
-    ).toBe(409);
+    h.reader.getSeason
+      .mockResolvedValueOnce(season())
+      .mockResolvedValueOnce(
+        season({ raffleDrawnAt: "2026-12-11T11:59:59.000Z" })
+      );
+    expect(await createRaffleActions(h.deps).runRaffle(SEASON_ID)).toEqual({
+      status: 409,
+      formError: RAFFLE_MESSAGES.alreadyDrawn,
+    });
+  });
+
+  it("returns 409 when the config changed between read and finalize (0 rows)", async () => {
+    const h = harness();
+    h.writer.finalize.mockResolvedValue(false);
+    h.reader.getSeason
+      .mockResolvedValueOnce(season())
+      .mockResolvedValueOnce(season({ publicSeed: "CHANGED-SEED" }));
+    expect(await createRaffleActions(h.deps).runRaffle(SEASON_ID)).toEqual({
+      status: 409,
+      formError: RAFFLE_MESSAGES.configChanged,
+    });
+    expect(h.logRun).not.toHaveBeenCalled();
+  });
+
+  it("publishes no draw when the seed changes mid-run (in-memory row)", async () => {
+    // A tiny stand-in for the seasons row that applies finalize's predicate
+    // like the conditional UPDATE does.
+    let row = season();
+    const h = harness();
+    h.reader.getSeason.mockImplementation(async () => ({ ...row }));
+    h.reader.listSeasonReviews.mockImplementation(async () => {
+      // Another organizer saves a new seed after the season was read.
+      row = { ...row, publicSeed: "CHANGED-SEED" };
+      return REVIEWS;
+    });
+    h.writer.finalize.mockImplementation(
+      async (
+        _id: string,
+        result: { poolSnapshot: string[]; winners: string[]; drawnAt: string },
+        drawnWith: RaffleConfigInput
+      ) => {
+        const matches =
+          row.raffleDrawnAt === null &&
+          row.minCheckins === drawnWith.minCheckins &&
+          row.winnerCount === drawnWith.winnerCount &&
+          row.publicSeed === drawnWith.publicSeed;
+        if (!matches) return false;
+        row = {
+          ...row,
+          poolSnapshot: result.poolSnapshot,
+          winners: result.winners,
+          raffleDrawnAt: result.drawnAt,
+        };
+        return true;
+      }
+    );
+
+    const result = await createRaffleActions(h.deps).runRaffle(SEASON_ID);
+    expect(result).toEqual({
+      status: 409,
+      formError: RAFFLE_MESSAGES.configChanged,
+    });
+    // Nothing was published under the new seed with winners from the old one.
+    expect(row.raffleDrawnAt).toBeNull();
+    expect(row.winners).toEqual([]);
   });
 
   it("maps the PT409 raffle lock to 409", async () => {

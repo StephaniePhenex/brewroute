@@ -88,7 +88,7 @@ export function ConciergeView({
       } else if (result.status === 400) {
         setFieldErrors(result.fieldErrors);
         setFormError(result.formError ?? null);
-      } else if (result.status === 500) {
+      } else if (result.status === 429 || result.status === 500) {
         setFormError(result.formError);
       } else {
         setPlanned(result);

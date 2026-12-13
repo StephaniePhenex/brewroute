@@ -87,12 +87,14 @@ export interface RaffleWriter {
   ): Promise<RaffleSeason | null>;
   /**
    * Writes pool_snapshot, winners and raffle_drawn_at once, only where
-   * raffle_drawn_at is still null. Returns false when another run won.
+   * raffle_drawn_at is still null and the configuration still equals
+   * `drawnWith` (the values the draw was computed from). Returns false when
+   * another run won or the configuration changed meanwhile.
    */
   finalize(
     seasonId: string,
     result: { poolSnapshot: string[]; winners: string[]; drawnAt: string },
-    drawnWith?: RaffleConfigInput
+    drawnWith: RaffleConfigInput
   ): Promise<boolean>;
 }
 
@@ -129,6 +131,10 @@ const missing = () => ({
 const locked = (): Locked => ({
   status: 409,
   formError: RAFFLE_MESSAGES.alreadyDrawn,
+});
+const configChanged = (): Locked => ({
+  status: 409,
+  formError: RAFFLE_MESSAGES.configChanged,
 });
 
 /** Thrown inside an action to return a result early. */
@@ -273,12 +279,23 @@ export function createRaffleActions(deps: RaffleDeps): RaffleActions {
       );
       const winners = drawWinners(pool, season.publicSeed, season.winnerCount);
       step = "runRaffle.finalize";
-      const written = await deps.getWriter().finalize(seasonId, {
-        poolSnapshot: pool,
-        winners,
-        drawnAt: deps.now().toISOString(),
-      });
-      if (!written) return locked();
+      const written = await deps.getWriter().finalize(
+        seasonId,
+        { poolSnapshot: pool, winners, drawnAt: deps.now().toISOString() },
+        {
+          minCheckins: season.minCheckins,
+          winnerCount: season.winnerCount,
+          publicSeed: season.publicSeed,
+        }
+      );
+      if (!written) {
+        // 0 rows: either another run published first, or an organizer saved
+        // new settings after this run read them. Nothing was written.
+        step = "runRaffle.recheck";
+        const now = await reader.getSeason(seasonId);
+        if (!now) return missing();
+        return now.raffleDrawnAt !== null ? locked() : configChanged();
+      }
       logRun(`raffle drawn: pool ${pool.length}, winners ${winners.length}`);
 
       step = "runRaffle.reload";

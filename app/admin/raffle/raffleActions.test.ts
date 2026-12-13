@@ -308,6 +308,17 @@ describe("runRaffle (AC 3.5, 3.6)", () => {
     expect(h.logRun).not.toHaveBeenCalled();
   });
 
+  it("returns 404 when the season vanished before the 0-row recheck", async () => {
+    const h = harness();
+    h.writer.finalize.mockResolvedValue(false);
+    h.reader.getSeason
+      .mockResolvedValueOnce(season())
+      .mockResolvedValueOnce(null);
+    expect(
+      (await createRaffleActions(h.deps).runRaffle(SEASON_ID)).status
+    ).toBe(404);
+  });
+
   it("publishes no draw when the seed changes mid-run (in-memory row)", async () => {
     // A tiny stand-in for the seasons row that applies finalize's predicate
     // like the conditional UPDATE does.
@@ -371,11 +382,11 @@ describe("runRaffle (AC 3.5, 3.6)", () => {
     const h = harness();
     h.reader.listSeasonReviews.mockResolvedValue([]);
     await createRaffleActions(h.deps).runRaffle(SEASON_ID);
-    expect(h.writer.finalize).toHaveBeenCalledWith(SEASON_ID, {
-      poolSnapshot: [],
-      winners: [],
-      drawnAt: NOW.toISOString(),
-    });
+    expect(h.writer.finalize).toHaveBeenCalledWith(
+      SEASON_ID,
+      { poolSnapshot: [], winners: [], drawnAt: NOW.toISOString() },
+      { minCheckins: 2, winnerCount: 2, publicSeed: "AUTUMN-CRAWL-2026" }
+    );
   });
 });
 

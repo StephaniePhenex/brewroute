@@ -122,9 +122,12 @@ export function createSupabaseRaffleWriter(
       return data ? toSeason(data as SeasonRow) : null;
     },
 
-    async finalize(seasonId, result) {
+    async finalize(seasonId, result, drawnWith) {
       // Conditional on raffle_drawn_at IS NULL: a second, concurrent run
       // waits on the row lock, re-checks the filter and updates 0 rows.
+      // Optimistic concurrency: it also matches the configuration the draw
+      // was computed from, so a config saved after the read updates 0 rows
+      // instead of publishing winners drawn with the old seed or counts.
       const { data, error } = await serviceClient()
         .from("seasons")
         .update({
@@ -134,6 +137,9 @@ export function createSupabaseRaffleWriter(
         })
         .eq("id", seasonId)
         .is("raffle_drawn_at", null)
+        .eq("min_checkins", drawnWith.minCheckins)
+        .eq("winner_count", drawnWith.winnerCount)
+        .eq("public_seed", drawnWith.publicSeed)
         .select("id");
       if (error) fail(error);
       return (data ?? []).length === 1;

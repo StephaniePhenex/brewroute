@@ -24,6 +24,10 @@ function deps(overrides: Partial<PlanRouteDeps> = {}) {
     isSignedIn: vi.fn(async () => true),
     getActiveSeasonId: vi.fn(async () => SEASON),
     getSource: vi.fn(() => source),
+    consumeRateLimit: vi.fn(async () => ({
+      allowed: true,
+      retryAfterSeconds: 0,
+    })),
     logError,
     ...overrides,
   };
@@ -143,6 +147,7 @@ describe("planRoute — access and validation order", () => {
       status: 302,
       location: "/sign-in?redirect_url=%2Fconcierge",
     });
+    expect(d.consumeRateLimit).not.toHaveBeenCalled();
     expect(d.getActiveSeasonId).not.toHaveBeenCalled();
     expect(d.getSource).not.toHaveBeenCalled();
   });
@@ -155,6 +160,7 @@ describe("planRoute — access and validation order", () => {
       timeBudget: expect.any(String),
       mode: expect.any(String),
     });
+    expect(d.consumeRateLimit).not.toHaveBeenCalled();
     expect(d.getActiveSeasonId).not.toHaveBeenCalled();
     expect(d.getSource).not.toHaveBeenCalled();
   });
@@ -168,6 +174,79 @@ describe("planRoute — access and validation order", () => {
       formError: expect.any(String),
     });
     expect(d.getSource).not.toHaveBeenCalled();
+  });
+});
+
+describe("Issue #31 — per-user rate limit", () => {
+  const denied = (retryAfterSeconds: number) =>
+    vi.fn(async () => ({ allowed: false, retryAfterSeconds }));
+
+  it("consumes the limit after validation and before the season lookup", async () => {
+    const order: string[] = [];
+    const { deps: d } = deps({
+      consumeRateLimit: vi.fn(async () => {
+        order.push("consumeRateLimit");
+        return { allowed: true, retryAfterSeconds: 0 };
+      }),
+      getActiveSeasonId: vi.fn(async () => {
+        order.push("getActiveSeasonId");
+        return SEASON;
+      }),
+    });
+    expectOk(await planRoute({}, d));
+    expect(order).toEqual(["consumeRateLimit", "getActiveSeasonId"]);
+    expect(d.consumeRateLimit).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns 429 with a form error before any query or Claude call", async () => {
+    const narrate = vi.fn(async () => "never");
+    const { deps: d, logError } = deps({
+      consumeRateLimit: denied(240),
+      narrator: { narrate },
+    });
+    const result = await planRoute({}, d);
+    expect(result).toEqual({
+      status: 429,
+      formError:
+        "You've planned a lot of routes. Try again in about 4 minutes.",
+    });
+    expect(d.getActiveSeasonId).not.toHaveBeenCalled();
+    expect(d.getSource).not.toHaveBeenCalled();
+    expect(narrate).not.toHaveBeenCalled();
+    // A09: only the step and that the limit was hit; no user id or prompt.
+    expect(logError).toHaveBeenCalledWith("rateLimit", "429");
+  });
+
+  it.each([
+    [1, "about 1 minute"],
+    [60, "about 1 minute"],
+    [61, "about 2 minutes"],
+    [600, "about 10 minutes"],
+  ])("rounds a %is retry-after up to %s", async (seconds, wording) => {
+    const { deps: d } = deps({ consumeRateLimit: denied(seconds) });
+    const result = await planRoute({}, d);
+    expect(result.status === 429 && result.formError).toContain(wording);
+  });
+
+  it("still plans the route but skips narration when the limiter fails", async () => {
+    const narrate = vi.fn(async () => "never");
+    const { deps: d, logError } = deps({
+      consumeRateLimit: vi.fn(async () => {
+        throw new DatabaseError("08006", "connection failure");
+      }),
+      narrator: { narrate },
+    });
+    const result = expectOk(await planRoute({}, d));
+    expect(result.itinerary.stops).toHaveLength(3);
+    expect(result.narrative).toBeNull();
+    expect(narrate).not.toHaveBeenCalled();
+    expect(logError).toHaveBeenCalledWith("rateLimit", "08006");
+  });
+
+  it("narrates as before when the limit allows the call", async () => {
+    const narrate = vi.fn(async () => "Off you go.");
+    const { deps: d } = deps({ narrator: { narrate } });
+    expect(expectOk(await planRoute({}, d)).narrative).toBe("Off you go.");
   });
 });
 

@@ -1,13 +1,19 @@
 // ConciergeDataSource on a user-scoped Supabase client (lib/supabase/server.ts
 // createServerSupabaseClient). Read-only: the concierge tools only SELECT
 // from active_cafes, reviews and seasons, all of which RLS already allows the
-// caller to read (A10). Never pass the admin client.
+// caller to read (A10). Never pass the admin client. The one write is
+// consume_rate_limit (Issue #31), which takes identity from the token only.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DatabaseError } from "@/lib/reviews/createReview";
 import type { Database } from "@/lib/supabase/database.types";
+import type { RateLimitVerdict } from "./planRoute";
 import type { ConciergeDataSource } from "./tools";
 
 type Client = Pick<SupabaseClient<Database>, "from">;
+type RpcClient = Pick<SupabaseClient<Database>, "rpc">;
+
+/** Limits live in private.rate_limit_buckets: 10 plans per user per 600 s. */
+export const CONCIERGE_RATE_LIMIT_BUCKET = "concierge_plan";
 
 const CAFE_COLUMNS =
   "id, season_id, name, address, latitude, longitude, tags, sort_order, deleted_at";
@@ -30,6 +36,22 @@ export async function getActiveSeasonId(
     .maybeSingle();
   if (error) fail(error);
   return data?.id ?? null;
+}
+
+/**
+ * Spends one concierge plan for the caller. Raises 42501 when the caller has
+ * no users row, so ensure it first.
+ */
+export async function consumeConciergeRateLimit(
+  client: RpcClient
+): Promise<RateLimitVerdict> {
+  const { data, error } = await client.rpc("consume_rate_limit", {
+    p_bucket: CONCIERGE_RATE_LIMIT_BUCKET,
+  });
+  if (error) fail(error);
+  const row = data?.[0];
+  if (!row) fail({ message: "consume_rate_limit returned no row" });
+  return { allowed: row.allowed, retryAfterSeconds: row.retry_after_seconds };
 }
 
 export function createSupabaseConciergeSource(

@@ -2,6 +2,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { DatabaseError } from "@/lib/reviews/createReview";
 import {
+  CONCIERGE_RATE_LIMIT_BUCKET,
+  consumeConciergeRateLimit,
   createSupabaseConciergeSource,
   getActiveSeasonId,
 } from "./supabaseSource";
@@ -175,5 +177,58 @@ describe("createSupabaseConciergeSource", () => {
     await expect(source.listReviews(["c1"])).rejects.toMatchObject({
       code: "57014",
     });
+  });
+});
+
+describe("consumeConciergeRateLimit (Issue #31)", () => {
+  function rpcClient(result: Result) {
+    const rpc = vi.fn(async () => result);
+    const client = { rpc } as unknown as Parameters<
+      typeof consumeConciergeRateLimit
+    >[0];
+    return { client, rpc };
+  }
+
+  it("spends one call from the concierge_plan bucket, with no user id", async () => {
+    const { client, rpc } = rpcClient({
+      data: [{ allowed: true, remaining: 9, retry_after_seconds: 0 }],
+      error: null,
+    });
+    expect(await consumeConciergeRateLimit(client)).toEqual({
+      allowed: true,
+      retryAfterSeconds: 0,
+    });
+    expect(CONCIERGE_RATE_LIMIT_BUCKET).toBe("concierge_plan");
+    expect(rpc).toHaveBeenCalledWith("consume_rate_limit", {
+      p_bucket: "concierge_plan",
+    });
+  });
+
+  it("reports a denied call with its retry-after", async () => {
+    const { client } = rpcClient({
+      data: [{ allowed: false, remaining: 0, retry_after_seconds: 412 }],
+      error: null,
+    });
+    expect(await consumeConciergeRateLimit(client)).toEqual({
+      allowed: false,
+      retryAfterSeconds: 412,
+    });
+  });
+
+  it("throws a DatabaseError with the PostgREST code", async () => {
+    const { client } = rpcClient({
+      data: null,
+      error: { code: "42501", message: "no users row" },
+    });
+    await expect(consumeConciergeRateLimit(client)).rejects.toEqual(
+      new DatabaseError("42501", "no users row")
+    );
+  });
+
+  it("throws when the RPC returns no row", async () => {
+    const { client } = rpcClient({ data: [], error: null });
+    await expect(consumeConciergeRateLimit(client)).rejects.toBeInstanceOf(
+      DatabaseError
+    );
   });
 });

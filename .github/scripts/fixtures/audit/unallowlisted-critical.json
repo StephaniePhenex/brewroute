@@ -1,0 +1,48 @@
+{
+  "auditReportVersion": 2,
+  "vulnerabilities": {
+    "example-lib": {
+      "name": "example-lib",
+      "severity": "critical",
+      "isDirect": true,
+      "via": [
+        {
+          "source": 1,
+          "name": "example-lib",
+          "dependency": "example-lib",
+          "title": "Example critical advisory (synthetic test fixture)",
+          "url": "https://github.com/advisories/GHSA-0000-0000-0000",
+          "severity": "critical",
+          "cwe": [],
+          "cvss": {
+            "score": 9.8,
+            "vectorString": null
+          },
+          "range": "<1.0.1"
+        }
+      ],
+      "effects": [],
+      "range": "<1.0.1",
+      "nodes": ["node_modules/example-lib"],
+      "fixAvailable": true
+    }
+  },
+  "metadata": {
+    "vulnerabilities": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 1,
+      "total": 1
+    },
+    "dependencies": {
+      "prod": 2,
+      "dev": 0,
+      "optional": 0,
+      "peer": 0,
+      "peerOptional": 0,
+      "total": 1
+    }
+  }
+}

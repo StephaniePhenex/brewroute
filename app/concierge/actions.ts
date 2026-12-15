@@ -5,16 +5,26 @@
 // only read. Narration needs ANTHROPIC_API_KEY (server-only); without it the
 // route is still planned and `narrative` is null.
 //
+// Each plan spends one call from the caller's shared per-user budget
+// (public.consume_rate_limit, Issue #31). The users row is ensured first,
+// because the RPC raises 42501 without one.
+//
 // The planner calls `planRouteAction(input)` and handles the result:
 //   302 → location.assign(result.location)
 //   400 → result.fieldErrors / result.formError inline
 //   200 → step log, then the itinerary card
-//   500 → result.formError
+//   429 / 500 → result.formError
 import Anthropic from "@anthropic-ai/sdk";
-import { auth } from "@clerk/nextjs/server";
+import { auth, currentUser } from "@clerk/nextjs/server";
+import {
+  displayNameFromClerkUser,
+  getExplorerSession,
+  supabaseEnsureUser,
+} from "@/lib/auth/session";
 import { createClaudeNarrator } from "@/lib/concierge/claudeNarrator";
 import { planRoute, type PlanRouteResult } from "@/lib/concierge/planRoute";
 import {
+  consumeConciergeRateLimit,
   createSupabaseConciergeSource,
   getActiveSeasonId,
 } from "@/lib/concierge/supabaseSource";
@@ -34,6 +44,15 @@ export async function planRouteAction(
 
   return planRoute(input, {
     isSignedIn: async () => (await auth()).userId !== null,
+    consumeRateLimit: async () => {
+      await getExplorerSession({
+        getClerkUserId: async () => (await auth()).userId,
+        getDisplayName: async () =>
+          displayNameFromClerkUser(await currentUser()),
+        ensureUser: supabaseEnsureUser(supabase()),
+      });
+      return consumeConciergeRateLimit(supabase());
+    },
     getActiveSeasonId: () => getActiveSeasonId(supabase()),
     getSource: () => createSupabaseConciergeSource(supabase()),
     // A stalled narration gives up after 15 s (one retry) and the route

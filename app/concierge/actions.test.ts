@@ -3,10 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
+  currentUser: vi.fn(),
   planRoute: vi.fn(),
   client: { from: vi.fn() },
   createServerSupabaseClient: vi.fn(),
   getActiveSeasonId: vi.fn(),
+  consumeConciergeRateLimit: vi.fn(),
+  ensureUser: vi.fn(),
+  supabaseEnsureUser: vi.fn(),
+  getExplorerSession: vi.fn(),
   source: { listLiveCafes: vi.fn(), listReviews: vi.fn() },
   createSupabaseConciergeSource: vi.fn(),
   narrator: { narrate: vi.fn() },
@@ -14,7 +19,15 @@ const mocks = vi.hoisted(() => ({
   Anthropic: vi.fn(),
 }));
 
-vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
+vi.mock("@clerk/nextjs/server", () => ({
+  auth: mocks.auth,
+  currentUser: mocks.currentUser,
+}));
+vi.mock("@/lib/auth/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/auth/session")>()),
+  supabaseEnsureUser: mocks.supabaseEnsureUser,
+  getExplorerSession: mocks.getExplorerSession,
+}));
 vi.mock("@/lib/supabase/server", () => ({
   createServerSupabaseClient: mocks.createServerSupabaseClient,
 }));
@@ -24,6 +37,7 @@ vi.mock("@/lib/concierge/planRoute", async (importOriginal) => ({
 }));
 vi.mock("@/lib/concierge/supabaseSource", () => ({
   getActiveSeasonId: mocks.getActiveSeasonId,
+  consumeConciergeRateLimit: mocks.consumeConciergeRateLimit,
   createSupabaseConciergeSource: mocks.createSupabaseConciergeSource,
 }));
 vi.mock("@/lib/concierge/claudeNarrator", () => ({
@@ -44,6 +58,16 @@ beforeEach(() => {
   mocks.createSupabaseConciergeSource.mockReturnValue(mocks.source);
   mocks.createClaudeNarrator.mockReturnValue(mocks.narrator);
   mocks.getActiveSeasonId.mockResolvedValue("s1");
+  mocks.supabaseEnsureUser.mockReturnValue(mocks.ensureUser);
+  mocks.getExplorerSession.mockResolvedValue({
+    userId: "u1",
+    displayName: "Wren",
+    role: "USER",
+  });
+  mocks.consumeConciergeRateLimit.mockResolvedValue({
+    allowed: true,
+    retryAfterSeconds: 0,
+  });
 });
 
 afterEach(() => {
@@ -99,5 +123,39 @@ describe("planRouteAction (AC 7.1–7.4 wiring)", () => {
     });
     expect(mocks.createClaudeNarrator).toHaveBeenCalledTimes(1);
     expect(deps.narrator).toBe(mocks.narrator);
+  });
+
+  it("ensures the users row, then consumes the limit with the user's client (Issue #31)", async () => {
+    const order: string[] = [];
+    mocks.getExplorerSession.mockImplementation(async (sessionDeps) => {
+      order.push("ensureUser");
+      expect(await sessionDeps.getClerkUserId()).toBe("user_123");
+      expect(sessionDeps.ensureUser).toBe(mocks.ensureUser);
+      return { userId: "u1", displayName: "Wren", role: "USER" };
+    });
+    mocks.consumeConciergeRateLimit.mockImplementation(async () => {
+      order.push("consume");
+      return { allowed: false, retryAfterSeconds: 90 };
+    });
+    const deps = await depsFor();
+    expect(await deps.consumeRateLimit()).toEqual({
+      allowed: false,
+      retryAfterSeconds: 90,
+    });
+    expect(order).toEqual(["ensureUser", "consume"]);
+    expect(mocks.supabaseEnsureUser).toHaveBeenCalledWith(mocks.client);
+    expect(mocks.consumeConciergeRateLimit).toHaveBeenCalledWith(mocks.client);
+    expect(mocks.createServerSupabaseClient).toHaveBeenCalledTimes(1);
+  });
+
+  it("names a first-time explorer from Clerk when creating the users row", async () => {
+    mocks.currentUser.mockResolvedValue({ firstName: "Wren", lastName: "Ito" });
+    mocks.getExplorerSession.mockImplementation(async (sessionDeps) => {
+      expect(await sessionDeps.getDisplayName()).toBe("Wren Ito");
+      return { userId: "u1", displayName: "Wren Ito", role: "USER" };
+    });
+    const deps = await depsFor();
+    await deps.consumeRateLimit();
+    expect(mocks.getExplorerSession).toHaveBeenCalledTimes(1);
   });
 });

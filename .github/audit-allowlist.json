@@ -1,0 +1,29 @@
+{
+  "$comment": "Production advisories accepted temporarily. Each needs a reason and an expiry; expired entries fail CI again. Review on every Next.js upgrade.",
+  "advisories": [
+    {
+      "url": "https://github.com/advisories/GHSA-qx2v-qp2m-jg93",
+      "package": "postcss (bundled in next@15.5.29)",
+      "reason": "Build-time CSS processing of our own stylesheets only; no user-supplied CSS is stringified. Fix requires next@16 (major).",
+      "expires": "2027-02-28"
+    },
+    {
+      "url": "https://github.com/advisories/GHSA-6g55-p6wh-862q",
+      "package": "postcss (bundled in next@15.5.29)",
+      "reason": "sourceMappingURL file read needs attacker-controlled CSS at build time; we process only committed CSS. Fix requires next@16 (major).",
+      "expires": "2027-02-28"
+    },
+    {
+      "url": "https://github.com/advisories/GHSA-fxqj-rqcc-2cmp",
+      "package": "postcss (bundled in next@15.5.29)",
+      "reason": "Same sourceMappingURL vector as GHSA-6g55-p6wh-862q. Fix requires next@16 (major).",
+      "expires": "2027-02-28"
+    },
+    {
+      "url": "https://github.com/advisories/GHSA-r28c-9q8g-f849",
+      "package": "postcss (bundled in next@15.5.29)",
+      "reason": "Same sourceMappingURL vector as GHSA-6g55-p6wh-862q. Fix requires next@16 (major).",
+      "expires": "2027-02-28"
+    }
+  ]
+}

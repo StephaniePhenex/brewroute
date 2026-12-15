@@ -1,11 +1,13 @@
 // planRoute: the concierge pipeline behind the /concierge Server Action
 // (Issue #11, AC 7.1–7.4).
 //
-// Order: Clerk session (302) → Zod (400) → active season → the three tools in
-// a fixed order → optional narration. The tools and the code here score,
+// Order: Clerk session (302) → Zod (400) → per-user rate limit (429) →
+// active season → the three tools in a fixed order → optional narration. The tools and the code here score,
 // prune and order the stops; the model (an injected narrator) only writes a
 // short reply about a finished itinerary and gets a copy, so it can never
-// change the route. A narrator failure still returns the route.
+// change the route. A narrator failure still returns the route, and so does a
+// rate-limiter failure, but without narration so an outage can't become
+// unlimited Claude spend (Issue #31).
 import { z } from "zod";
 import { signInRedirect } from "@/lib/auth/rbac";
 import { DatabaseError } from "@/lib/reviews/createReview";
@@ -165,8 +167,20 @@ export interface ConciergeNarrator {
   narrate(input: NarrateInput): Promise<string>;
 }
 
+/** One call's verdict from the shared per-user limiter (Issue #31). */
+export interface RateLimitVerdict {
+  allowed: boolean;
+  /** Seconds until the window resets; 0 when allowed. */
+  retryAfterSeconds: number;
+}
+
 export interface PlanRouteDeps {
   isSignedIn(): Promise<boolean>;
+  /**
+   * Spends one plan from the caller's budget. Called only after the sign-in
+   * check and validation, before the season lookup.
+   */
+  consumeRateLimit(): Promise<RateLimitVerdict>;
   /** The ACTIVE season's id, or null when none is running. */
   getActiveSeasonId(): Promise<string | null>;
   /**
@@ -189,6 +203,7 @@ export type PlanRouteResult =
       /** The model's reply, or null without a narrator or when it failed. */
       narrative: string | null;
     }
+  | { status: 429; formError: string }
   | { status: 500; formError: string };
 
 const NO_SEASON =
@@ -205,6 +220,11 @@ const errorCode = (error: unknown): string | undefined =>
 const plural = (n: number, one: string, many = `${one}s`): string =>
   `${n} ${n === 1 ? one : many}`;
 
+function rateLimited(retryAfterSeconds: number): string {
+  const minutes = Math.max(1, Math.ceil(retryAfterSeconds / 60));
+  return `You've planned a lot of routes. Try again in about ${plural(minutes, "minute")}.`;
+}
+
 const listOrNone = (items: readonly string[]): string =>
   items.length > 0 ? items.join(", ") : "no tags";
 
@@ -218,6 +238,23 @@ export async function planRoute(
   if (!parsed.ok) return { status: 400, fieldErrors: parsed.fieldErrors };
   const { prompt, moods, flavors, timeBudget, mode } = parsed.data;
   const log = deps.logError ?? defaultLogError;
+
+  // Fail open for the route, closed for Claude: a limiter error still plans
+  // (the reads are ones RLS already allows) but drops the narrator.
+  let narrator = deps.narrator;
+  try {
+    const verdict = await deps.consumeRateLimit();
+    if (!verdict.allowed) {
+      log("rateLimit", "429");
+      return {
+        status: 429,
+        formError: rateLimited(verdict.retryAfterSeconds),
+      };
+    }
+  } catch (error) {
+    log("rateLimit", errorCode(error));
+    narrator = undefined;
+  }
 
   let step = "getActiveSeason";
   let itinerary: Itinerary;
@@ -294,7 +331,7 @@ export async function planRoute(
     status: 200,
     steps,
     itinerary,
-    narrative: await narrate(deps.narrator, log, {
+    narrative: await narrate(narrator, log, {
       prompt,
       moods,
       flavors,

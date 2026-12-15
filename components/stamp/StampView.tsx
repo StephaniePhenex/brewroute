@@ -111,6 +111,7 @@ export function StampView({
         active="STAMP"
         counter={passport?.counter ?? stampCounter(session, 0, 0)}
         onSignOut={session ? handleSignOut : undefined}
+        isAdmin={session?.role === "ADMIN"}
         signingOut={signingOut}
         signOutError={signOutError}
       />

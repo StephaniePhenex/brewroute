@@ -19,6 +19,8 @@ const eslintConfig = [
       "build/**",
       "coverage/**",
       "next-env.d.ts",
+      // MapLibre worker copied on postinstall.
+      "public/vendor/**",
     ],
   },
 ];

@@ -3,29 +3,15 @@
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import { useEffect, useMemo, useRef } from "react";
-import {
-  MapContainer,
-  Marker,
-  Polyline,
-  TileLayer,
-  ZoomControl,
-} from "react-leaflet";
+import { MapContainer, Marker, Polyline, ZoomControl } from "react-leaflet";
 import { STORE_SKINS } from "@/components/storefront";
+import { EditorialBasemap } from "@/components/map/EditorialBasemap";
+import { MapChrome } from "@/components/map/MapChrome";
 import { TagFilterBar } from "@/components/map/TagFilterBar";
 import { initialMapView } from "@/components/map/mapView";
 import { setPinStamped, usePinIcon } from "@/components/map/pinIcon";
 import type { CityMapPin, CityMapProps } from "@/components/map/types";
 import { skinIndex } from "@/lib/exploreUtils";
-
-// CARTO basemaps require a free key outside the CARTO platform (since Sept
-// 2026); without one tiles render an "API KEY REQUIRED" watermark. The key is
-// sent from the browser, so it is a public NEXT_PUBLIC_ value, not a secret.
-const CARTO_KEY = process.env.NEXT_PUBLIC_CARTO_BASEMAPS_KEY;
-const TILE_URL = `https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png${
-  CARTO_KEY ? `?key=${encodeURIComponent(CARTO_KEY)}` : ""
-}`;
-const ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
 
 interface CafePinProps {
   pin: CityMapPin;
@@ -115,7 +101,7 @@ export function CityMap({
   const initialView = useRef(initialMapView(pins)).current;
 
   return (
-    <div className="relative isolate h-full overflow-hidden rounded-card border-2 border-ink shadow-hard [&_.leaflet-tile-pane]:[filter:sepia(0.35)_saturate(0.85)_brightness(1.02)]">
+    <div className="relative isolate h-full overflow-hidden rounded-card border-2 border-ink shadow-hard">
       <MapContainer
         {...(initialView.kind === "bounds"
           ? {
@@ -129,10 +115,11 @@ export function CityMap({
         zoomControl={false}
         scrollWheelZoom={false}
         className="h-full w-full"
-        style={{ background: "#E6DCC5" }}
+        style={{ background: "#F7F3E8" }}
       >
-        <TileLayer url={TILE_URL} attribution={ATTRIBUTION} subdomains="abcd" />
+        <EditorialBasemap />
         <ZoomControl position="bottomright" />
+        <MapChrome />
         {pins.map((pin) => (
           <CafePin
             key={pin.cafe.id}

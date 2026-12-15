@@ -69,11 +69,22 @@ jobs:
       # fails unless it is in .github/audit-allowlist.json with a reason and an
       # unexpired date. Every finding is printed either way.
       - name: Production dependencies (blocking)
-        # npm audit exits 1 whenever any advisory exists, allowlisted or not,
-        # so the gate decides. If npm audit produced no JSON (network error),
-        # the gate's JSON.parse fails the step; it never passes silently.
+        # npm audit exits 1 both when advisories exist (allowlisted or not)
+        # and when it fails (e.g. registry unreachable), so its status can't
+        # decide alone. Only stdout (the JSON) goes to the file; npm's stderr
+        # stays in the log. Any status other than 0/1 fails here, and the gate
+        # fails closed on an npm error report, empty or invalid JSON, missing
+        # metadata or inconsistent counts (.github/scripts/audit-gate.test.ts).
         run: |
-          npm audit --omit=dev --json > audit-prod.json || true
+          set +e
+          npm audit --omit=dev --json > audit-prod.json
+          status=$?
+          set -e
+          echo "npm audit exit status: $status"
+          if [ "$status" -gt 1 ]; then
+            echo "::error::npm audit exited with status $status"
+            exit 1
+          fi
           node .github/scripts/audit-gate.mjs < audit-prod.json
       # Report-only: dev tooling never ships to users, but its findings are
       # shown in the log and the job summary rather than hidden.

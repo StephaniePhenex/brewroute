@@ -1,0 +1,55 @@
+# Secret scanning (Issue #42, CLAUDE.md §5 A02/A05). Required-check candidate.
+#
+# Gitleaks runs as a pinned release binary whose SHA-256 is checked before it
+# runs: no third-party action, no license key, no secrets. It uses
+# `pull_request` (never `pull_request_target`), so fork PRs run with a
+# read-only token and untrusted code never sees a secret.
+name: Secret scan
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: secret-scan-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gitleaks:
+    name: Gitleaks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1
+      # SHA-256 from gitleaks_8.30.1_checksums.txt (matches GitHub's asset digest).
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # full history: a secret removed later is still leaked
+          persist-credentials: false
+      - name: Install Gitleaks (pinned, checksum-verified)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" version
+      # Scans every commit reachable from the checked-out commit (for a PR, the
+      # merge of the PR into its base). --redact keeps any match out of the
+      # log. Exit status 1 on a finding fails the job.
+      - name: Scan git history
+        run: |
+          "$RUNNER_TEMP/gitleaks" git \
+            --config .gitleaks.toml \
+            --log-opts="--full-history HEAD" \
+            --redact \
+            --no-banner \
+            --exit-code 1 \
+            .

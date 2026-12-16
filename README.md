@@ -2,12 +2,12 @@
 
 BrewRoute is a seasonal café crawl: an interactive map, a tasting archive and a transparent end-of-season raffle. Explorers check in at cafés, and each stamp turns that café from grayscale into its pastel colour (Color-as-Reward). Organizers curate seasons and cafés and draw raffle winners with a public, re-verifiable seed. An AI concierge plans a walking or cycling route from community tasting notes.
 
-| Link                  | Status                                                                                                |
-| :-------------------- | :---------------------------------------------------------------------------------------------------- |
-| Repository            | https://github.com/StephaniePhenex/brewroute                                                          |
-| Production deployment | **TODO:** not deployed yet. Tracked in [#38](https://github.com/StephaniePhenex/brewroute/issues/38). |
-| Demo video            | **TODO:** not recorded yet.                                                                           |
-| Blog post             | **TODO:** not published yet.                                                                          |
+| Link                  | Status                                                                                                                |
+| :-------------------- | :-------------------------------------------------------------------------------------------------------------------- |
+| Repository            | https://github.com/StephaniePhenex/brewroute                                                                          |
+| Production deployment | https://brewroute.vercel.app                                                                                          |
+| Demo video            | **TODO:** not recorded yet.                                                                                           |
+| Blog post             | [Commit the failing test first](https://dev.to/stephanie_an_2b942840e779/commit-the-failing-test-first-4cmd) (DEV.to) |
 
 Product and design docs: [`docs/prd.md`](docs/prd.md), [`docs/user_stories.md`](docs/user_stories.md) (acceptance criteria), [`docs/Design.md`](docs/Design.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (schema, RLS, action contracts) and [`docs/SPRINTS.md`](docs/SPRINTS.md) (sprint plan, file ownership, PR rules). Contributor rules for people and AI agents: [`CLAUDE.md`](CLAUDE.md).
 
@@ -151,7 +151,7 @@ GitHub Actions run on every pull request and on pushes to `main`. The CI pipelin
 
 ## Deployment (Vercel)
 
-**Not deployed yet**: no Vercel project is linked. A maintainer does this, following [#38](https://github.com/StephaniePhenex/brewroute/issues/38):
+Production runs at https://brewroute.vercel.app. To set up a deployment, a maintainer follows [#38](https://github.com/StephaniePhenex/brewroute/issues/38):
 
 1. Import `StephaniePhenex/brewroute` in Vercel through the Vercel GitHub app. The framework preset is Next.js, with the default build command.
 2. Add the variables from the table above in **Vercel → Settings → Environment Variables**:

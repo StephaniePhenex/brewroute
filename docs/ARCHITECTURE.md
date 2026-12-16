@@ -2,7 +2,8 @@
 
 > Next.js App Router · TypeScript · Supabase (PostgreSQL) · Claude Agent SDK  
 > Roles: `USER` (Explorer), `ADMIN` (Organizer). **Active season** = the single row with `status = ACTIVE`.  
-> HTTP codes are Server Action / Route Handler results. Google OAuth via Clerk. UI state is never the authority.
+> HTTP codes are Server Action / Route Handler results. Google OAuth via Clerk. UI state is never the authority.  
+> System diagram (Mermaid): [`README.md` → Architecture](../README.md#architecture).
 
 ## 1. Next.js App Router Directory & Route Protection
 

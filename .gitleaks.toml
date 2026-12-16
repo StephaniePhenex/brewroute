@@ -1,0 +1,12 @@
+# Gitleaks configuration (Issue #42). Extends Gitleaks' default rules.
+# Each allowlist entry must match one exact, known-safe value. Never allowlist
+# a whole path or rule: a real secret in the same file must still fail.
+title = "BrewRoute"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Placeholder Clerk publishable key for the e2e-public CI job: base64 of 'clerk.e2e.invalid$', an unresolvable domain (.github/workflows/ci.yml, PR #36)."
+regexTarget = "secret"
+regexes = ['''^pk_live_Y2xlcmsuZTJlLmludmFsaWQk$''']

@@ -6,21 +6,21 @@ BrewRoute is a seasonal café crawl: an interactive map, a tasting archive and a
 | :-------------------- | :-------------------------------------------------------------------------------------------------------------------- |
 | Repository            | https://github.com/StephaniePhenex/brewroute                                                                          |
 | Production deployment | https://brewroute.vercel.app                                                                                          |
-| Demo video            | **TODO:** not recorded yet.                                                                                           |
+| Demo video            | https://youtu.be/_RxBF4lJmEc                                                                                          |
 | Blog post             | [Commit the failing test first](https://dev.to/stephanie_an_2b942840e779/commit-the-failing-test-first-4cmd) (DEV.to) |
 
 Product and design docs: [`docs/prd.md`](docs/prd.md), [`docs/user_stories.md`](docs/user_stories.md) (acceptance criteria), [`docs/Design.md`](docs/Design.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (schema, RLS, action contracts) and [`docs/SPRINTS.md`](docs/SPRINTS.md) (sprint plan, file ownership, PR rules). Contributor rules for people and AI agents: [`CLAUDE.md`](CLAUDE.md).
 
 ## Features
 
-| Area                             | Route                    | Who       | What                                                                                                                            |
-| :------------------------------- | :----------------------- | :-------- | :------------------------------------------------------------------------------------------------------------------------------ |
-| EXPLORE                          | `/`                      | Everyone  | Streetscape, Leaflet map and passport cards for the active season, kept in sync; café dossier with ratings and tasting notes.   |
-| STAMP                            | `/stamp`                 | Signed in | Coffee passport, raffle status, and the season-filtered community review archive (delete your own reviews).                     |
-| Check-in                         | café drawer              | Signed in | Rate coffee, ambiance and workspace (1–5) with a 10–500 character note; the first check-in unlocks the café's colours.          |
-| CONCIERGE                        | `/concierge`             | Signed in | Mood, flavour, time budget and travel mode in; an ordered route with cited notes out. Rate-limited per user.                    |
-| Organizer: streetscape and cafés | `/admin`, `/admin/cafes` | ADMIN     | Create and activate seasons (exactly one active), add, edit, retire and restore cafés on the map.                               |
-| Organizer: raffle                | `/admin/raffle`          | ADMIN     | Preview, run (once) and verify a deterministic draw. In review: [PR #37](https://github.com/StephaniePhenex/brewroute/pull/37). |
+| Area                             | Route                    | Who       | What                                                                                                                          |
+| :------------------------------- | :----------------------- | :-------- | :---------------------------------------------------------------------------------------------------------------------------- |
+| EXPLORE                          | `/`                      | Everyone  | Streetscape, Leaflet map and passport cards for the active season, kept in sync; café dossier with ratings and tasting notes. |
+| STAMP                            | `/stamp`                 | Signed in | Coffee passport, raffle status, and the season-filtered community review archive (delete your own reviews).                   |
+| Check-in                         | café drawer              | Signed in | Rate coffee, ambiance and workspace (1–5) with a 10–500 character note; the first check-in unlocks the café's colours.        |
+| CONCIERGE                        | `/concierge`             | Signed in | Mood, flavour, time budget and travel mode in; an ordered route with cited notes out. Rate-limited per user.                  |
+| Organizer: streetscape and cafés | `/admin`, `/admin/cafes` | ADMIN     | Create and activate seasons (exactly one active), add, edit, retire and restore cafés on the map.                             |
+| Organizer: raffle                | `/admin/raffle`          | ADMIN     | Preview, run (once) and verify a deterministic draw.                                                                          |
 
 ## Architecture
 
@@ -30,7 +30,7 @@ flowchart LR
     UI["Next.js UI<br/>(React Server + Client Components,<br/>Leaflet map)"]
   end
 
-  subgraph Vercel["Vercel (planned, #38)"]
+  subgraph Vercel["Vercel (brewroute.vercel.app)"]
     MW["middleware.ts<br/>Clerk session, 302 / 403 route gate"]
     RSC["Server Components<br/>(reads)"]
     SA["Server Actions<br/>Zod, then session and role, then SQL"]
@@ -44,6 +44,7 @@ flowchart LR
     RPC["RPCs: ensure_current_user,<br/>activate_season, consume_rate_limit"]
   end
   CLAUDE["Claude API<br/>(optional route narration)"]
+  REPO["GitHub repository<br/>pull requests, main"]
   GHA["GitHub Actions<br/>typecheck, lint, tests, audit,<br/>pgTAP, Playwright, Gitleaks"]
 
   UI -->|"page requests"| MW
@@ -52,14 +53,15 @@ flowchart LR
   MW <-->|"verify session"| CLERK
   UI <-->|"sign in with Google"| CLERK
   RSC -->|"user's Clerk JWT"| PG
+  RSC -->|"ensure_current_user"| RPC
   SA -->|"user's Clerk JWT"| RPC
   RPC --> PG
   SA --> CON
   CON -->|"read-only tools"| PG
   CON -.->|"narrate only"| CLAUDE
-  SA --> RAF
-  RAF -->|"server-only write of results"| PG
-  GHA -.->|"checks every PR"| SA
+  SA -->|"pure computation"| RAF
+  SA -->|"service role: raffle results only"| PG
+  GHA -.->|"checks every PR"| REPO
 ```
 
 - **Auth:** Clerk issues the session token. Supabase trusts it as a third-party JWT, so every query runs as that user under RLS. The service-role key is used only on the server, to write raffle results.
@@ -123,19 +125,19 @@ npm run test:coverage     # fails under 70% repo-wide or 90% for lib/**
 npm run build
 ```
 
-| Suite                                         | Command                                                              | Needs                                                                                                    |
-| :-------------------------------------------- | :------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------- |
-| Unit and integration (Vitest)                 | `npm run test`                                                       | nothing                                                                                                  |
-| Database (pgTAP): RLS, grants, triggers, RPCs | `npx supabase@3.5.0 test db`                                         | Docker, a running local stack                                                                            |
-| Database lint                                 | `npx supabase@3.5.0 db lint --level error --fail-on error`           | Docker                                                                                                   |
-| Regenerate DB types                           | `npm run db:types`                                                   | Docker; writes `lib/supabase/database.types.ts`                                                          |
-| E2E (Playwright), public tier                 | `npm run test:e2e -- --grep "@public"`                               | Docker; arrives with [PR #36](https://github.com/StephaniePhenex/brewroute/pull/36). See `e2e/README.md` |
-| E2E, signed-in tier                           | `npm run test:e2e` with `E2E_SIGNED_IN=1`                            | Clerk test users; [#40](https://github.com/StephaniePhenex/brewroute/issues/40)                          |
-| Dependency audit                              | `npm audit --omit=dev --json \| node .github/scripts/audit-gate.mjs` | arrives with PR #36                                                                                      |
+| Suite                                         | Command                                                              | Needs                                                                                                                                                                                           |
+| :-------------------------------------------- | :------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unit and integration (Vitest)                 | `npm run test`                                                       | nothing                                                                                                                                                                                         |
+| Database (pgTAP): RLS, grants, triggers, RPCs | `npx supabase@3.5.0 test db`                                         | Docker, a running local stack                                                                                                                                                                   |
+| Database lint                                 | `npx supabase@3.5.0 db lint --level error --fail-on error`           | Docker                                                                                                                                                                                          |
+| Regenerate DB types                           | `npm run db:types`                                                   | Docker; writes `lib/supabase/database.types.ts`                                                                                                                                                 |
+| E2E (Playwright), public tier                 | `npm run test:e2e -- --grep "@public"`                               | Docker. See `e2e/README.md`                                                                                                                                                                     |
+| E2E, signed-in tier                           | `npm run test:e2e`                                                   | Clerk test users and env vars (`E2E_SIGNED_IN=1`, `E2E_USER_EMAIL`, optional `E2E_ADMIN_EMAIL`, Clerk keys): see `e2e/README.md`; [#40](https://github.com/StephaniePhenex/brewroute/issues/40) |
+| Dependency audit                              | `npm audit --omit=dev --json \| node .github/scripts/audit-gate.mjs` | nothing; mirrors the CI audit job                                                                                                                                                               |
 
 ## Continuous integration
 
-GitHub Actions run on every pull request and on pushes to `main`. The CI pipeline arrives with [PR #36](https://github.com/StephaniePhenex/brewroute/pull/36) and secret scanning with [PR #44](https://github.com/StephaniePhenex/brewroute/pull/44). Until they merge, `main` has no workflows.
+GitHub Actions run on every pull request and on pushes to `main`. The CI pipeline came with [PR #36](https://github.com/StephaniePhenex/brewroute/pull/36) and secret scanning with [PR #44](https://github.com/StephaniePhenex/brewroute/pull/44), both merged into `main`.
 
 | Check                                                                      | Blocks merge?                      |
 | :------------------------------------------------------------------------- | :--------------------------------- |
@@ -147,7 +149,7 @@ GitHub Actions run on every pull request and on pushes to `main`. The CI pipelin
 | Playwright E2E, signed-in journeys                                         | Opt-in, #40                        |
 | Claude review                                                              | Never; advisory and off by default |
 
-`.github/CHECKS.md` (PR #44) has the full policy and the maintainer settings. Marking checks as required is a repository setting.
+`.github/CHECKS.md` has the full policy and the maintainer settings. Marking checks as required is a repository setting.
 
 ## Deployment (Vercel)
 
